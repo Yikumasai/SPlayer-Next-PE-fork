@@ -30,18 +30,19 @@ const likedAccounts = computed(() =>
 );
 
 const route = useRoute();
+const router = useRouter();
 
 /** 当前选中的插件账号，未选中或账号已失效时为空 */
 const selectedPluginId = ref<string | null>(null);
 
 /**
- * 首页入口经 ?tab=plugin:<id> 直达插件账号，页面被缓存时每次激活都重新读取
+ * 首页入口经 ?tab=plugin:<id> 直达插件账号，读取后从地址移除，返回本页时保留手动选择
  */
 const applyQueryTab = (): void => {
   const tab = route.query.tab;
-  if (typeof tab === "string" && tab.startsWith(PLUGIN_TAB_PREFIX)) {
-    selectedPluginId.value = tab.slice(PLUGIN_TAB_PREFIX.length);
-  }
+  if (typeof tab !== "string" || !tab.startsWith(PLUGIN_TAB_PREFIX)) return;
+  selectedPluginId.value = tab.slice(PLUGIN_TAB_PREFIX.length);
+  void router.replace({ query: { ...route.query, tab: undefined } });
 };
 applyQueryTab();
 onActivated(applyQueryTab);
