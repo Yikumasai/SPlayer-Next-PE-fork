@@ -29,8 +29,10 @@ const pickRandom = <T>(list: T[]): T => list[Math.floor(Math.random() * list.len
  *
  * 副标题每次进入随机挑一条（连续天数 / 本周时长 / 环比 / 新增收藏 / 最近播放），
  * 数据不足的条目自动不入池，纯问候恒在
+ * 播放与收藏统计来自本地记录，已包含所有平台（含插件来源）的歌曲
+ * @param nickname - 当前首页平台的账号昵称，缺省使用 NCM 账号
  */
-export const useHomeHeader = () => {
+export const useHomeHeader = (nickname: () => string | undefined = () => undefined) => {
   const { t } = useI18n();
   const user = useUserStore();
   const history = useHistoryStore();
@@ -58,7 +60,7 @@ export const useHomeHeader = () => {
   /** 问候标题：登录时附用户名，未登录仅问候语 */
   const greetingTitle = computed(() => {
     const greeting = t(greetingKey.value);
-    const name = user.profile?.nickname;
+    const name = nickname() || user.profile?.nickname;
     return name ? t("home.greetingLine", { greeting, name }) : greeting;
   });
 

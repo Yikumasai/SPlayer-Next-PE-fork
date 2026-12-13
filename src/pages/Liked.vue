@@ -29,8 +29,14 @@ const likedAccounts = computed(() =>
   pluginAccount.loggedInAccounts.filter((account) => account.supportsLiked),
 );
 
-/** 当前选中的插件账号，未选中或账号已失效时为空 */
-const selectedPluginId = ref<string | null>(null);
+const route = useRoute();
+
+/** 当前选中的插件账号，未选中或账号已失效时为空；首页入口经 ?tab=plugin:<id> 直达 */
+const selectedPluginId = ref<string | null>(
+  typeof route.query.tab === "string" && route.query.tab.startsWith(PLUGIN_TAB_PREFIX)
+    ? route.query.tab.slice(PLUGIN_TAB_PREFIX.length)
+    : null,
+);
 const activeAccount = computed(
   () => likedAccounts.value.find((account) => account.pluginId === selectedPluginId.value) ?? null,
 );

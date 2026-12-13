@@ -18,6 +18,7 @@ import {
   pluginAccountProfile,
   pluginAccountQr,
   pluginAccountQrCheck,
+  pluginDiscoverHome,
   pluginLibraryLiked,
   pluginLibraryPlaylist,
   pluginLibraryPlaylists,
@@ -167,6 +168,7 @@ export const registerPluginIpc = (): void => {
   ipcMain.handle("plugin:libraryLiked", (_event, args) => pluginLibraryLiked(args));
   ipcMain.handle("plugin:libraryPlaylists", (_event, args) => pluginLibraryPlaylists(args));
   ipcMain.handle("plugin:libraryPlaylist", (_event, args) => pluginLibraryPlaylist(args));
+  ipcMain.handle("plugin:discoverHome", (_event, args) => pluginDiscoverHome(args));
 
   ipcMain.handle("plugin:resolveUrl", async (_evt, args) => {
     return resolveUrl(args);

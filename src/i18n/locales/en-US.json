@@ -388,6 +388,14 @@
       "fm": {
         "title": "Personal FM",
         "desc": "Endless recommendations"
+      },
+      "pluginLiked": {
+        "title": "Liked Music",
+        "desc": "Liked songs on your {name} account"
+      },
+      "pluginPlaylists": {
+        "title": "My Playlists",
+        "desc": "Playlists on your {name} account"
       }
     },
     "continue": {
@@ -435,7 +443,19 @@
         "tag": "Favorites",
         "title": "Revisit your favorites~",
         "subtitle": "All your liked music · {count} tracks"
+      },
+      "picks": {
+        "title": "Start with “{song}”",
+        "subtitle": "Picked by {name} · {count} tracks"
       }
+    },
+    "platform": {
+      "netease": "NCM"
+    },
+    "plugin": {
+      "empty": "{name} has nothing on its home page",
+      "failed": "Failed to load {name} home: {error}",
+      "retry": "Retry"
     }
   },
   "login": {

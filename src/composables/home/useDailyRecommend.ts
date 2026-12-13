@@ -4,8 +4,18 @@ import { useDataStore } from "@/stores/data";
 import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
 
-/** hero 源类型 */
-type HeroKind = "daily" | "liked" | "local";
+/** hero 源类型，picks 为插件首页的歌曲分区 */
+type HeroKind = "daily" | "liked" | "local" | "picks";
+
+/** 插件平台首页提供给 hero 的数据 */
+export interface HeroPluginContext {
+  /** 平台展示名 */
+  name: string;
+  /** 插件账号喜欢的歌曲 */
+  liked: Track[];
+  /** 插件首页第一个歌曲分区 */
+  picks: { title: string; tracks: Track[] } | null;
+}
 
 /** hero 渲染内容 */
 export interface HeroContent {
@@ -26,6 +36,10 @@ interface HeroSource {
   /** 代表曲目下标：决定封面、daily 标题歌名、立即播放的起点 */
   featuredIndex: number;
   tracks: Track[];
+  /** picks 的分区标题 */
+  label?: string;
+  /** picks 所属平台名 */
+  platform?: string;
 }
 
 /** 本地曲库随机取曲数 */
@@ -47,8 +61,10 @@ const toSource = (kind: HeroKind, tracks: Track[]): HeroSource | null =>
  * 来源：每日推荐曲目 / 我喜欢的音乐 / 本地曲库随机
  * 每次进首页随机选一种展示，该来源无内容则顺延下一种。
  * 每日推荐数据由 data store 按天缓存（IndexedDB），此处不再额外缓存。
+ * 插件平台首页改用插件首页分区与插件账号喜欢的歌曲，本地曲库照常参与
+ * @param plugin - 当前插件平台的数据，NCM 首页为 null
  */
-export const useDailyRecommend = () => {
+export const useDailyRecommend = (plugin: () => HeroPluginContext | null = () => null) => {
   const { t } = useI18n();
   const user = useUserStore();
   const data = useDataStore();
@@ -63,9 +79,12 @@ export const useDailyRecommend = () => {
     const featured = current.tracks[current.featuredIndex];
     return {
       kind: current.kind,
-      tag: t(`home.hero.${current.kind}.tag`),
+      tag: current.label ?? t(`home.hero.${current.kind}.tag`),
       title: t(`home.hero.${current.kind}.title`, { song: featured?.title ?? "" }),
-      subtitle: t(`home.hero.${current.kind}.subtitle`, { count: current.tracks.length }),
+      subtitle: t(`home.hero.${current.kind}.subtitle`, {
+        count: current.tracks.length,
+        name: current.platform ?? "",
+      }),
       cover: featured?.cover,
     };
   });
@@ -83,8 +102,14 @@ export const useDailyRecommend = () => {
   /** 构建单个来源，失败返回 null */
   const tryBuild = async (kind: HeroKind): Promise<HeroSource | null> => {
     try {
+      const ctx = plugin();
+      if (kind === "picks") {
+        const built = ctx?.picks ? toSource("picks", ctx.picks.tracks) : null;
+        return built && { ...built, label: ctx!.picks!.title, platform: ctx!.name };
+      }
       if (kind === "daily") return toSource("daily", await data.ensureDailyRecommend());
-      if (kind === "liked") return toSource("liked", [...user.likedPlaylistTracks]);
+      if (kind === "liked")
+        return toSource("liked", [...(ctx ? ctx.liked : user.likedPlaylistTracks)]);
       const res = await window.api.library.getRandomTracks(LOCAL_RANDOM_LIMIT);
       return toSource("local", res.success ? (res.data ?? []) : []);
     } catch (error) {
@@ -96,17 +121,21 @@ export const useDailyRecommend = () => {
   /** 随机来源展示，无内容则顺延下一种 */
   const load = async (): Promise<void> => {
     loading.value = true;
+    const ctx = plugin();
     const kinds: HeroKind[] = ["local"];
-    if (user.isLoggedIn) kinds.push("daily");
-    if (user.likedPlaylistTracks.length > 0) kinds.push("liked");
-    const start = randomIndex(kinds.length);
-    for (let offset = 0; offset < kinds.length; offset++) {
-      const built = await tryBuild(kinds[(start + offset) % kinds.length]);
-      if (built) {
-        slide.value = built;
-        break;
-      }
+    if (ctx) {
+      if (ctx.liked.length > 0) kinds.push("liked");
+      if (ctx.picks) kinds.push("picks");
+    } else {
+      if (user.isLoggedIn) kinds.push("daily");
+      if (user.likedPlaylistTracks.length > 0) kinds.push("liked");
     }
+    const start = randomIndex(kinds.length);
+    let next: HeroSource | null = null;
+    for (let offset = 0; offset < kinds.length && !next; offset++) {
+      next = await tryBuild(kinds[(start + offset) % kinds.length]);
+    }
+    slide.value = next;
     loading.value = false;
   };
 

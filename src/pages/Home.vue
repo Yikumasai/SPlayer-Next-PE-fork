@@ -3,19 +3,24 @@ defineOptions({ name: "Home" });
 
 import type { Track } from "@shared/types/player";
 import type { CoverItem } from "@/types/artist";
+import type { PluginHomeSection } from "@shared/types/plugin";
 import { useHomeHeader } from "@/composables/home/useHomeHeader";
 import { useDailyRecommend } from "@/composables/home/useDailyRecommend";
 import { useContinueListening } from "@/composables/home/useContinueListening";
 import { useQuickActions } from "@/composables/home/useQuickActions";
 import { useHomeDiscover } from "@/composables/home/useHomeDiscover";
+import { useHomePlatform, usePluginHome } from "@/composables/home/usePluginHome";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { usePortraitMode } from "@/composables/usePortraitMode";
 import { useLiquidGlassEl } from "@/composables/useLiquidGlassEl";
 import { useSettingsStore } from "@/stores/settings";
+import { encodePluginCollectionId, usePluginAccountStore } from "@/stores/pluginAccount";
 import { navigateToPlaylist, navigateToArtist, navigateToAlbum } from "@/utils/navigate";
 import * as player from "@/core/player";
 
 const { t } = useI18n();
+const router = useRouter();
+const pluginAccount = usePluginAccountStore();
 const { isFloatingBar } = useFloatingPlayerBar();
 const { isPortrait } = usePortraitMode();
 const settings = useSettingsStore();
@@ -28,8 +33,54 @@ const homeHeroPlayRef = ref<HTMLElement | null>(null);
 useLiquidGlassEl(homeProfileOrbRef, { filterId: "lgIos27Circle", force: isIosGlassHome });
 useLiquidGlassEl(homeHeroPlayRef, { filterId: "lgIos27Circle", force: isIosGlassHome });
 
+/** 首页平台：NCM 或插件来源 */
+const { platforms, active: homePlatform, select: selectHomePlatform } = useHomePlatform();
+const isPluginHome = computed(() => Boolean(homePlatform.value.pluginId));
+/** 插件平台首页分区 */
+const {
+  sections: pluginSections,
+  loading: pluginLoading,
+  error: pluginError,
+  load: loadPluginHome,
+} = usePluginHome(homePlatform);
+
+/** 当前插件平台对应的账号，未声明账号时为空 */
+const pluginAccountEntry = computed(() =>
+  pluginAccount.accounts.find(
+    (account) =>
+      account.pluginId === homePlatform.value.pluginId &&
+      account.source === homePlatform.value.source,
+  ),
+);
+/** 当前插件平台的已登录账号资料 */
+const pluginProfile = computed(() =>
+  pluginAccountEntry.value ? pluginAccount.profiles[pluginAccountEntry.value.pluginId] : undefined,
+);
+/** 已结束加载喜欢列表的插件账号，成功或失败都算结束 */
+const pluginLikedSettled = ref("");
+/** 当前插件账号标识，未登录时为空 */
+const pluginAccountKey = computed(() =>
+  pluginAccountEntry.value && pluginProfile.value
+    ? `${pluginAccountEntry.value.pluginId}:${pluginProfile.value.userId}`
+    : "",
+);
+/** 当前插件账号的喜欢列表是否已加载结束 */
+const pluginLikedReady = computed(() => {
+  const account = pluginAccountEntry.value;
+  if (!account || !pluginAccountKey.value || !account.supportsLiked) return true;
+  return (
+    pluginLikedSettled.value === pluginAccountKey.value &&
+    !pluginAccount.likedLoading[account.pluginId]
+  );
+});
+
 /** 头部 */
-const { greetingTitle, greetingSub, headerStats, load: loadHeader } = useHomeHeader();
+const {
+  greetingTitle,
+  greetingSub,
+  headerStats,
+  load: loadHeader,
+} = useHomeHeader(() => (isPluginHome.value ? pluginProfile.value?.nickname : undefined));
 /** 重点推荐 */
 const {
   hero,
@@ -38,9 +89,29 @@ const {
   playAll: playHero,
   addToQueue: addHeroToQueue,
   load: loadHero,
-} = useDailyRecommend();
+} = useDailyRecommend(() => {
+  if (!isPluginHome.value) return null;
+  const account = pluginAccountEntry.value;
+  const picks = pluginSections.value.find((section) => section.tracks.length > 0);
+  return {
+    name: homePlatform.value.label,
+    liked:
+      account && pluginProfile.value ? (pluginAccount.likedTracks[account.pluginId] ?? []) : [],
+    picks: picks ? { title: picks.title, tracks: picks.tracks } : null,
+  };
+});
 /** 快捷入口 */
-const { quickActions } = useQuickActions();
+const { quickActions } = useQuickActions(() => {
+  if (!isPluginHome.value) return null;
+  const account = pluginAccountEntry.value;
+  const loggedIn = Boolean(account && pluginProfile.value);
+  return {
+    pluginId: homePlatform.value.pluginId!,
+    name: homePlatform.value.label,
+    liked: loggedIn && account!.supportsLiked,
+    playlists: loggedIn && account!.supportsPlaylists,
+  };
+});
 /** 继续聆听 / 反复聆听 */
 const {
   items: continueItems,
@@ -62,10 +133,46 @@ const {
 
 onMounted(() => {
   void loadHeader();
-  void loadHero();
   void loadContinue();
-  void loadDiscover();
 });
+
+// 切换平台时加载对应首页，插件平台顺带加载账号喜欢列表供 hero 与试试手气使用
+watch(
+  () => homePlatform.value.key,
+  () => {
+    if (!isPluginHome.value) {
+      void loadDiscover();
+      return;
+    }
+    void loadPluginHome();
+  },
+  { immediate: true },
+);
+
+watch(
+  pluginAccountKey,
+  (key) => {
+    const account = pluginAccountEntry.value;
+    if (!key || !account) return;
+    pluginAccount
+      .ensureLiked(account.pluginId)
+      .catch((err) => console.warn("[home] 读取插件喜欢列表失败", account.pluginId, err))
+      .finally(() => {
+        pluginLikedSettled.value = key;
+      });
+  },
+  { immediate: true },
+);
+
+// hero 等平台数据就绪后再挑选，避免喜欢列表逐页加载时反复刷新
+watch(
+  [() => homePlatform.value.key, pluginSections, pluginLoading, pluginLikedReady],
+  () => {
+    if (isPluginHome.value && (pluginLoading.value || !pluginLikedReady.value)) return;
+    void loadHero();
+  },
+  { immediate: true },
+);
 
 /** 拼接歌手名 */
 const artistName = (track: Track): string => track.artists.map((artist) => artist.name).join(" / ");
@@ -86,6 +193,53 @@ const openArtist = (item: CoverItem): void => {
 /** 打开专辑页 */
 const openAlbum = (item: CoverItem): void => {
   navigateToAlbum(item.title, { source: "netease", albumId: item.id });
+};
+
+/** 插件首页歌曲分区最多展示的曲目数，播放时仍使用整个分区 */
+const PLUGIN_SECTION_TRACKS = 12;
+
+/** 插件首页为空或加载失败时的提示 */
+const pluginEmptyText = computed(() =>
+  pluginError.value
+    ? t("home.plugin.failed", { name: homePlatform.value.label, error: pluginError.value })
+    : t("home.plugin.empty", { name: homePlatform.value.label }),
+);
+
+/**
+ * 把插件首页分区的歌单转换为封面卡片
+ * @param section - 插件首页分区
+ * @returns 封面卡片列表，ID 为插件合集 ID
+ */
+const pluginCoverItems = (section: PluginHomeSection): CoverItem[] =>
+  section.playlists.map((playlist) => ({
+    id: encodePluginCollectionId(
+      homePlatform.value.pluginId!,
+      homePlatform.value.source!,
+      playlist.id,
+    ),
+    title: playlist.name,
+    cover: playlist.cover,
+    subtitle: playlist.creator,
+    trackCount: playlist.trackCount ?? 0,
+  }));
+
+/**
+ * 打开插件首页的歌单
+ * @param item - 封面卡片
+ */
+const openPluginPlaylist = (item: CoverItem): void => {
+  router.push(
+    `/collection/plugin/playlist/${encodeURIComponent(item.id)}?name=${encodeURIComponent(item.title)}`,
+  );
+};
+
+/**
+ * 从插件首页分区的某首歌开始播放整个分区
+ * @param section - 插件首页分区
+ * @param index - 起播曲目下标
+ */
+const playSection = (section: PluginHomeSection, index: number): void => {
+  void player.playFrom(section.tracks, { startIndex: index });
 };
 </script>
 
@@ -109,11 +263,22 @@ const openAlbum = (item: CoverItem): void => {
       </div>
     </header>
 
+    <STabs
+      v-if="platforms.length > 1"
+      :model-value="homePlatform.key"
+      :tabs="platforms"
+      type="segment"
+      size="small"
+      round
+      class="mb-4"
+      @update:model-value="selectHomePlatform"
+    />
+
     <!-- 精选推荐横向卡片（Hero + 精选歌单 3:4 海报卡） -->
-    <section v-if="hero || recommendPlaylists.length > 0" class="mb-6">
+    <section v-if="hero || (!isPluginHome && recommendPlaylists.length > 0)" class="mb-6">
       <div class="flex items-center justify-between mb-2.5">
         <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
-          {{ recommendTitle }}
+          {{ isPluginHome ? homePlatform.label : recommendTitle }}
         </h2>
       </div>
       <div
@@ -147,7 +312,7 @@ const openAlbum = (item: CoverItem): void => {
         </div>
 
         <div
-          v-for="item in recommendPlaylists.slice(0, 6)"
+          v-for="item in isPluginHome ? [] : recommendPlaylists.slice(0, 6)"
           :key="`top-${item.id}`"
           class="relative w-[64vw] max-w-[260px] aspect-[3/4] shrink-0 snap-start rounded-[20px] overflow-hidden shadow-lg cursor-pointer active:scale-[0.98] transition-transform duration-200"
           @click="openPlaylist(item)"
@@ -208,99 +373,168 @@ const openAlbum = (item: CoverItem): void => {
       </div>
     </section>
 
-    <!-- 推荐歌单剩余网格横滑 -->
-    <section v-if="recommendPlaylists.length > 6" class="mb-6">
-      <div class="flex items-center gap-1 mb-2.5">
-        <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
-          {{ recommendSubtitle || recommendTitle }}
-        </h2>
-        <IconLucideChevronRight class="size-4.5 text-on-surface-variant/60" />
-      </div>
-      <div class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none">
-        <div
-          v-for="item in recommendPlaylists.slice(6)"
-          :key="`rec-${item.id}`"
-          class="w-[38vw] max-w-[164px] shrink-0 snap-start cursor-pointer active:scale-[0.97] transition-transform duration-150"
-          @click="openPlaylist(item)"
-        >
-          <div class="aspect-square rounded-[14px] overflow-hidden shadow-md mb-1.5">
-            <SImg :src="item.cover" :alt="item.title" class="size-full object-cover" />
-          </div>
-          <div class="text-[13px] font-medium text-on-surface truncate">{{ item.title }}</div>
+    <template v-if="!isPluginHome">
+      <!-- 推荐歌单剩余网格横滑 -->
+      <section v-if="recommendPlaylists.length > 6" class="mb-6">
+        <div class="flex items-center gap-1 mb-2.5">
+          <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
+            {{ recommendSubtitle || recommendTitle }}
+          </h2>
+          <IconLucideChevronRight class="size-4.5 text-on-surface-variant/60" />
         </div>
-      </div>
-    </section>
-
-    <!-- 雷达歌单 -->
-    <section v-if="radarPlaylists.length > 0" class="mb-6">
-      <div class="flex items-center gap-1 mb-2.5">
-        <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
-          {{ t("home.radar.title") }}
-        </h2>
-        <IconLucideChevronRight class="size-4.5 text-on-surface-variant/60" />
-      </div>
-      <div class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none">
         <div
-          v-for="item in radarPlaylists"
-          :key="`radar-${item.id}`"
-          class="w-[38vw] max-w-[164px] shrink-0 snap-start cursor-pointer active:scale-[0.97] transition-transform duration-150"
-          @click="openPlaylist(item)"
+          class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none"
         >
-          <div class="aspect-square rounded-[14px] overflow-hidden shadow-md mb-1.5">
-            <SImg :src="item.cover" :alt="item.title" class="size-full object-cover" />
+          <div
+            v-for="item in recommendPlaylists.slice(6)"
+            :key="`rec-${item.id}`"
+            class="w-[38vw] max-w-[164px] shrink-0 snap-start cursor-pointer active:scale-[0.97] transition-transform duration-150"
+            @click="openPlaylist(item)"
+          >
+            <div class="aspect-square rounded-[14px] overflow-hidden shadow-md mb-1.5">
+              <SImg :src="item.cover" :alt="item.title" class="size-full object-cover" />
+            </div>
+            <div class="text-[13px] font-medium text-on-surface truncate">{{ item.title }}</div>
           </div>
-          <div class="text-[13px] font-medium text-on-surface truncate">{{ item.title }}</div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- 歌手推荐 -->
-    <section v-if="artists.length > 0" class="mb-6">
-      <div class="flex items-center gap-1 mb-2.5">
-        <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
-          {{ t("home.artists.title") }}
-        </h2>
-        <IconLucideChevronRight class="size-4.5 text-on-surface-variant/60" />
+      <!-- 雷达歌单 -->
+      <section v-if="radarPlaylists.length > 0" class="mb-6">
+        <div class="flex items-center gap-1 mb-2.5">
+          <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
+            {{ t("home.radar.title") }}
+          </h2>
+          <IconLucideChevronRight class="size-4.5 text-on-surface-variant/60" />
+        </div>
+        <div
+          class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none"
+        >
+          <div
+            v-for="item in radarPlaylists"
+            :key="`radar-${item.id}`"
+            class="w-[38vw] max-w-[164px] shrink-0 snap-start cursor-pointer active:scale-[0.97] transition-transform duration-150"
+            @click="openPlaylist(item)"
+          >
+            <div class="aspect-square rounded-[14px] overflow-hidden shadow-md mb-1.5">
+              <SImg :src="item.cover" :alt="item.title" class="size-full object-cover" />
+            </div>
+            <div class="text-[13px] font-medium text-on-surface truncate">{{ item.title }}</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 歌手推荐 -->
+      <section v-if="artists.length > 0" class="mb-6">
+        <div class="flex items-center gap-1 mb-2.5">
+          <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
+            {{ t("home.artists.title") }}
+          </h2>
+          <IconLucideChevronRight class="size-4.5 text-on-surface-variant/60" />
+        </div>
+        <div
+          class="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none"
+        >
+          <div
+            v-for="item in artists"
+            :key="`artist-${item.id}`"
+            class="w-[28vw] max-w-[124px] shrink-0 snap-start text-center cursor-pointer active:scale-[0.97] transition-transform duration-150"
+            @click="openArtist(item)"
+          >
+            <div class="aspect-square rounded-full overflow-hidden shadow-md mb-1.5">
+              <SImg :src="item.cover" :alt="item.title" class="size-full object-cover" />
+            </div>
+            <div class="text-[12px] font-medium text-on-surface truncate">{{ item.title }}</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 新碟上架 -->
+      <section v-if="newAlbums.length > 0">
+        <div class="flex items-center gap-1 mb-2.5">
+          <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
+            {{ t("home.albums.title") }}
+          </h2>
+          <IconLucideChevronRight class="size-4.5 text-on-surface-variant/60" />
+        </div>
+        <div
+          class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none"
+        >
+          <div
+            v-for="item in newAlbums"
+            :key="`album-${item.id}`"
+            class="w-[38vw] max-w-[164px] shrink-0 snap-start cursor-pointer active:scale-[0.97] transition-transform duration-150"
+            @click="openAlbum(item)"
+          >
+            <div class="aspect-square rounded-[14px] overflow-hidden shadow-md mb-1.5">
+              <SImg :src="item.cover" :alt="item.title" class="size-full object-cover" />
+            </div>
+            <div class="text-[13px] font-medium text-on-surface truncate">{{ item.title }}</div>
+          </div>
+        </div>
+      </section>
+    </template>
+    <!-- 插件平台首页 -->
+    <template v-else>
+      <div v-if="pluginLoading" class="py-10">
+        <SLoading class="text-4xl text-primary/70 mx-auto block" />
       </div>
       <div
-        class="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none"
+        v-else-if="pluginSections.length === 0"
+        class="flex flex-col items-center gap-3 py-10 text-sm text-on-surface-variant/60"
       >
-        <div
-          v-for="item in artists"
-          :key="`artist-${item.id}`"
-          class="w-[28vw] max-w-[124px] shrink-0 snap-start text-center cursor-pointer active:scale-[0.97] transition-transform duration-150"
-          @click="openArtist(item)"
-        >
-          <div class="aspect-square rounded-full overflow-hidden shadow-md mb-1.5">
-            <SImg :src="item.cover" :alt="item.title" class="size-full object-cover" />
-          </div>
-          <div class="text-[12px] font-medium text-on-surface truncate">{{ item.title }}</div>
+        <span>{{ pluginEmptyText }}</span>
+        <SButton variant="secondary" round size="small" @click="loadPluginHome(true)">
+          {{ t("home.plugin.retry") }}
+        </SButton>
+      </div>
+      <section
+        v-for="(section, sectionIndex) in pluginSections"
+        :key="`ios-${homePlatform.key}-${sectionIndex}`"
+        class="mb-6"
+      >
+        <div class="flex items-center gap-1 mb-2.5">
+          <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
+            {{ section.title }}
+          </h2>
         </div>
-      </div>
-    </section>
-
-    <!-- 新碟上架 -->
-    <section v-if="newAlbums.length > 0">
-      <div class="flex items-center gap-1 mb-2.5">
-        <h2 class="m-0 text-[19px] font-bold tracking-tight text-on-surface">
-          {{ t("home.albums.title") }}
-        </h2>
-        <IconLucideChevronRight class="size-4.5 text-on-surface-variant/60" />
-      </div>
-      <div class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none">
         <div
-          v-for="item in newAlbums"
-          :key="`album-${item.id}`"
-          class="w-[38vw] max-w-[164px] shrink-0 snap-start cursor-pointer active:scale-[0.97] transition-transform duration-150"
-          @click="openAlbum(item)"
+          v-if="section.tracks.length > 0"
+          class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none"
         >
-          <div class="aspect-square rounded-[14px] overflow-hidden shadow-md mb-1.5">
-            <SImg :src="item.cover" :alt="item.title" class="size-full object-cover" />
+          <div
+            v-for="(track, index) in section.tracks.slice(0, PLUGIN_SECTION_TRACKS)"
+            :key="track.id"
+            class="w-[38vw] max-w-[164px] shrink-0 snap-start cursor-pointer active:scale-[0.97] transition-transform duration-150"
+            @click="playSection(section, index)"
+          >
+            <div class="aspect-square rounded-[14px] overflow-hidden shadow-md mb-1.5">
+              <SImg :src="track.cover" :alt="track.title" class="size-full object-cover" />
+            </div>
+            <div class="text-[13px] font-medium text-on-surface truncate">{{ track.title }}</div>
+            <div class="text-[12px] text-on-surface-variant/65 truncate">
+              {{ artistName(track) }}
+            </div>
           </div>
-          <div class="text-[13px] font-medium text-on-surface truncate">{{ item.title }}</div>
         </div>
-      </div>
-    </section>
+        <div
+          v-if="section.playlists.length > 0"
+          class="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-4 px-4 scrollbar-none"
+        >
+          <div
+            v-for="item in pluginCoverItems(section)"
+            :key="item.id"
+            class="w-[38vw] max-w-[164px] shrink-0 snap-start cursor-pointer active:scale-[0.97] transition-transform duration-150"
+            @click="openPluginPlaylist(item)"
+          >
+            <div class="aspect-square rounded-[14px] overflow-hidden shadow-md mb-1.5">
+              <SImg :src="item.cover" :alt="item.title" class="size-full object-cover" />
+            </div>
+            <div class="text-[13px] font-medium text-on-surface truncate">{{ item.title }}</div>
+          </div>
+        </div>
+      </section>
+    </template>
   </div>
 
   <div v-else class="h-full overflow-y-auto [scrollbar-gutter:stable]">
@@ -328,6 +562,16 @@ const openAlbum = (item: CoverItem): void => {
           </div>
         </div>
       </header>
+      <STabs
+        v-if="platforms.length > 1"
+        :model-value="homePlatform.key"
+        :tabs="platforms"
+        type="segment"
+        size="small"
+        round
+        class="self-start"
+        @update:model-value="selectHomePlatform"
+      />
       <!-- Hero -->
       <SCard v-if="heroLoading || hero" radius="xl" flush class="min-h-40 -mb-2 sm:-mb-3">
         <div class="flex flex-col sm:flex-row items-stretch gap-4 p-4">
@@ -473,45 +717,112 @@ const openAlbum = (item: CoverItem): void => {
           <span class="text-sm">{{ t("home.continue.empty") }}</span>
         </div>
       </section>
-      <!-- 推荐歌单 / 专属歌单 -->
-      <section v-if="recommendPlaylists.length > 0" class="flex flex-col gap-3">
-        <div>
-          <h3 class="text-lg font-semibold text-on-surface">{{ recommendTitle }}</h3>
-          <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ recommendSubtitle }}</p>
+      <template v-if="!isPluginHome">
+        <!-- 推荐歌单 / 专属歌单 -->
+        <section v-if="recommendPlaylists.length > 0" class="flex flex-col gap-3">
+          <div>
+            <h3 class="text-lg font-semibold text-on-surface">{{ recommendTitle }}</h3>
+            <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ recommendSubtitle }}</p>
+          </div>
+          <CoverList :items="recommendPlaylists" :virtual="false" :gap="16" @click="openPlaylist" />
+        </section>
+        <!-- 雷达歌单 -->
+        <section v-if="radarPlaylists.length > 0" class="flex flex-col gap-3">
+          <div>
+            <h3 class="text-lg font-semibold text-on-surface">{{ t("home.radar.title") }}</h3>
+            <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ t("home.radar.subtitle") }}</p>
+          </div>
+          <CoverList :items="radarPlaylists" :virtual="false" :gap="16" @click="openPlaylist" />
+        </section>
+        <!-- 歌手推荐 -->
+        <section v-if="artists.length > 0" class="flex flex-col gap-3">
+          <div>
+            <h3 class="text-lg font-semibold text-on-surface">{{ t("home.artists.title") }}</h3>
+            <p class="mt-0.5 text-xs text-on-surface-variant/50">
+              {{ t("home.artists.subtitle") }}
+            </p>
+          </div>
+          <CoverList
+            :items="artists"
+            type="artist"
+            :min-size="120"
+            :virtual="false"
+            :gap="16"
+            @click="openArtist"
+          />
+        </section>
+        <!-- 新碟上架 -->
+        <section v-if="newAlbums.length > 0" class="flex flex-col gap-3">
+          <div>
+            <h3 class="text-lg font-semibold text-on-surface">{{ t("home.albums.title") }}</h3>
+            <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ t("home.albums.subtitle") }}</p>
+          </div>
+          <CoverList :items="newAlbums" :virtual="false" :gap="16" @click="openAlbum" />
+        </section>
+      </template>
+      <!-- 插件平台首页 -->
+      <template v-else>
+        <div v-if="pluginLoading" class="py-10">
+          <SLoading class="text-4xl text-primary/70 mx-auto block" />
         </div>
-        <CoverList :items="recommendPlaylists" :virtual="false" :gap="16" @click="openPlaylist" />
-      </section>
-      <!-- 雷达歌单 -->
-      <section v-if="radarPlaylists.length > 0" class="flex flex-col gap-3">
-        <div>
-          <h3 class="text-lg font-semibold text-on-surface">{{ t("home.radar.title") }}</h3>
-          <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ t("home.radar.subtitle") }}</p>
+        <div
+          v-else-if="pluginSections.length === 0"
+          class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-on-surface/12 py-10 text-sm text-on-surface-variant/50"
+        >
+          <span>{{ pluginEmptyText }}</span>
+          <SButton variant="secondary" round size="small" @click="loadPluginHome(true)">
+            {{ t("home.plugin.retry") }}
+          </SButton>
         </div>
-        <CoverList :items="radarPlaylists" :virtual="false" :gap="16" @click="openPlaylist" />
-      </section>
-      <!-- 歌手推荐 -->
-      <section v-if="artists.length > 0" class="flex flex-col gap-3">
-        <div>
-          <h3 class="text-lg font-semibold text-on-surface">{{ t("home.artists.title") }}</h3>
-          <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ t("home.artists.subtitle") }}</p>
-        </div>
-        <CoverList
-          :items="artists"
-          type="artist"
-          :min-size="120"
-          :virtual="false"
-          :gap="16"
-          @click="openArtist"
-        />
-      </section>
-      <!-- 新碟上架 -->
-      <section v-if="newAlbums.length > 0" class="flex flex-col gap-3">
-        <div>
-          <h3 class="text-lg font-semibold text-on-surface">{{ t("home.albums.title") }}</h3>
-          <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ t("home.albums.subtitle") }}</p>
-        </div>
-        <CoverList :items="newAlbums" :virtual="false" :gap="16" @click="openAlbum" />
-      </section>
+        <section
+          v-for="(section, sectionIndex) in pluginSections"
+          :key="`${homePlatform.key}-${sectionIndex}`"
+          class="flex flex-col gap-3"
+        >
+          <div>
+            <h3 class="text-lg font-semibold text-on-surface">{{ section.title }}</h3>
+            <p v-if="section.subtitle" class="mt-0.5 text-xs text-on-surface-variant/50">
+              {{ section.subtitle }}
+            </p>
+          </div>
+          <div
+            v-if="section.tracks.length > 0"
+            class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3"
+          >
+            <SCard
+              v-for="(track, index) in section.tracks.slice(0, PLUGIN_SECTION_TRACKS)"
+              :key="track.id"
+              radius="xl"
+              size="small"
+              hoverable
+              class="group flex items-center gap-3"
+              @click="playSection(section, index)"
+            >
+              <div class="relative size-12 shrink-0">
+                <SImg :src="track.cover" :alt="track.title" class="size-12 rounded-lg" />
+                <div
+                  class="absolute inset-0 flex items-center justify-center rounded-lg bg-black/45 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+                >
+                  <IconLucidePlay class="size-5 text-white" />
+                </div>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-sm text-on-surface">{{ track.title }}</div>
+                <div class="truncate text-xs text-on-surface-variant/50">
+                  {{ artistName(track) }}
+                </div>
+              </div>
+            </SCard>
+          </div>
+          <CoverList
+            v-if="section.playlists.length > 0"
+            :items="pluginCoverItems(section)"
+            :virtual="false"
+            :gap="16"
+            @click="openPluginPlaylist"
+          />
+        </section>
+      </template>
     </div>
   </div>
 </template>

@@ -32,7 +32,8 @@ export type PluginAction =
   | "accountLogout"
   | "libraryLiked"
   | "libraryPlaylists"
-  | "libraryPlaylist";
+  | "libraryPlaylist"
+  | "discoverHome";
 
 /**
  * 音质等级
@@ -459,6 +460,22 @@ export interface LibraryPlaylistRes extends MusicSearchRes {
   info?: PluginPlaylistInfo;
 }
 
+/** discoverHome：独立来源的平台首页，按分区返回推荐歌曲或歌单 */
+export interface DiscoverHomeReq {
+  source: string;
+}
+export interface DiscoverHomeSection {
+  title: string;
+  subtitle?: string;
+  /** 歌曲分区 */
+  tracks?: MusicSearchCandidate[];
+  /** 歌单分区，歌单经 libraryPlaylist 打开 */
+  playlists?: PluginPlaylistInfo[];
+}
+export interface DiscoverHomeRes {
+  sections: DiscoverHomeSection[];
+}
+
 /** Action → 请求/响应映射，用于 HostApi.on 的重载。新增动作时在此追加。 */
 export interface ActionIO {
   musicUrl: { req: MusicUrlReq; res: MusicUrlRes };
@@ -474,6 +491,7 @@ export interface ActionIO {
   libraryLiked: { req: LibraryPageReq; res: MusicSearchRes };
   libraryPlaylists: { req: LibraryPlaylistsReq; res: LibraryPlaylistsRes };
   libraryPlaylist: { req: LibraryPlaylistReq; res: LibraryPlaylistRes };
+  discoverHome: { req: DiscoverHomeReq; res: DiscoverHomeRes };
 }
 
 /* 宿主暴露给插件的 API */
@@ -730,6 +748,19 @@ export interface PluginLibraryPlaylistResult extends PluginSearchResult {
   info?: PluginPlaylistInfo;
 }
 
+export interface PluginDiscoverHomeArgs {
+  pluginId: string;
+  source: string;
+}
+
+/** 宿主校验后的插件首页分区 */
+export interface PluginHomeSection {
+  title: string;
+  subtitle?: string;
+  tracks: Track[];
+  playlists: PluginPlaylistInfo[];
+}
+
 /** 插件市场条目 */
 export interface MarketPlugin {
   id: string;
@@ -809,6 +840,8 @@ export interface PluginsApi {
   libraryPlaylists: (args: PluginLibraryPlaylistsArgs) => Promise<PluginPlaylistInfo[]>;
   /** 分页读取插件歌单的歌曲 */
   libraryPlaylist: (args: PluginLibraryPlaylistArgs) => Promise<PluginLibraryPlaylistResult>;
+  /** 读取插件独立来源的平台首页 */
+  discoverHome: (args: PluginDiscoverHomeArgs) => Promise<PluginHomeSection[]>;
   /** 拉取插件市场列表 */
   market: () => Promise<{ ok: boolean; plugins: MarketPlugin[]; error?: string }>;
   /** 订阅插件状态变化 */

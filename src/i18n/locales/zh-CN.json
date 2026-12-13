@@ -388,6 +388,14 @@
       "fm": {
         "title": "私人 FM",
         "desc": "为你不停推荐"
+      },
+      "pluginLiked": {
+        "title": "我喜欢的音乐",
+        "desc": "{name} 账号的喜欢列表"
+      },
+      "pluginPlaylists": {
+        "title": "我的歌单",
+        "desc": "{name} 账号的歌单"
       }
     },
     "continue": {
@@ -435,7 +443,19 @@
         "tag": "我的最爱",
         "title": "听听你喜欢的音乐吧~",
         "subtitle": "你收藏的全部音乐 · {count} 首"
+      },
+      "picks": {
+        "title": "从「{song}」听起",
+        "subtitle": "{name} 推荐 · {count} 首"
       }
+    },
+    "platform": {
+      "netease": "NCM"
+    },
+    "plugin": {
+      "empty": "{name} 暂无首页内容",
+      "failed": "{name} 首页加载失败：{error}",
+      "retry": "重试"
     }
   },
   "login": {

@@ -18,6 +18,7 @@ export const ACTION_TIMEOUTS = {
   libraryLiked: 20_000,
   libraryPlaylists: 20_000,
   libraryPlaylist: 20_000,
+  discoverHome: 20_000,
 } as const;
 
 /** 网络请求最大超时 */

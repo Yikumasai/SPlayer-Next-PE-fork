@@ -558,6 +558,7 @@ const api = {
     libraryLiked: (args) => ipcRenderer.invoke("plugin:libraryLiked", args),
     libraryPlaylists: (args) => ipcRenderer.invoke("plugin:libraryPlaylists", args),
     libraryPlaylist: (args) => ipcRenderer.invoke("plugin:libraryPlaylist", args),
+    discoverHome: (args) => ipcRenderer.invoke("plugin:discoverHome", args),
     // 解析播放 URL
     resolveUrl: (args: PluginResolveUrlArgs) => ipcRenderer.invoke("plugin:resolveUrl", args),
     // 触发插件自定义菜单项
