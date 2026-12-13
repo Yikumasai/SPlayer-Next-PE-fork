@@ -11,7 +11,30 @@ import {
   getTopArtists,
 } from "@main/database/playStats";
 import { getLibraryStats } from "@main/database";
+import { getMainWindow } from "@main/window";
 import type { PlayEventInput, FavoriteEventInput } from "@shared/types/stats";
+
+/** 退出前等待渲染端结算播放会话的最长时间 */
+const FLUSH_TIMEOUT_MS = 1000;
+
+/**
+ * 退出前让主窗口结算进行中的播放会话，使最后一首在数据库关闭前写入
+ * @returns 渲染端确认或超时后完成
+ */
+export const flushPlayStats = (): Promise<void> => {
+  const win = getMainWindow();
+  if (!win) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      ipcMain.removeListener("stats:flushed", done);
+      resolve();
+    };
+    const timer = setTimeout(done, FLUSH_TIMEOUT_MS);
+    ipcMain.on("stats:flushed", done);
+    win.webContents.send("stats:flush");
+  });
+};
 
 /** 播放统计 IPC */
 export const registerStatsIpc = (): void => {

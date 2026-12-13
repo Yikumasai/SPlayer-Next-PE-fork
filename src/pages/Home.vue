@@ -131,7 +131,8 @@ const {
   load: loadDiscover,
 } = useHomeDiscover();
 
-onMounted(() => {
+// 首页被 KeepAlive 缓存，每次回到首页都刷新本地统计与继续聆听
+onActivated(() => {
   void loadHeader();
   void loadContinue();
 });

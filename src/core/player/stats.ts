@@ -95,6 +95,7 @@ export const installPlayStats = (): void => {
     },
   );
 
-  // 退出前刷出最后一首
+  // 退出前刷出最后一首：主进程在关闭数据库前请求结算，beforeunload 兜底页面重载
+  window.api.stats.onFlush(finalize);
   window.addEventListener("beforeunload", finalize);
 };

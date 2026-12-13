@@ -985,6 +985,15 @@ const api = {
     recordPlay: (event: PlayEventInput) => ipcRenderer.send("stats:recordPlay", event),
     // 记录一次收藏变更
     recordFavorite: (event: FavoriteEventInput) => ipcRenderer.send("stats:recordFavorite", event),
+    // 退出前结算进行中的播放会话，回调同步执行完后通知主进程
+    onFlush: (callback: () => void) => {
+      ipcRenderer.removeAllListeners("stats:flush");
+      ipcRenderer.on("stats:flush", () => {
+        callback();
+        ipcRenderer.send("stats:flushed");
+      });
+      return () => ipcRenderer.removeAllListeners("stats:flush");
+    },
     // 取播放统计汇总
     getStatsSummary: () => ipcRenderer.invoke("stats:getStatsSummary"),
     // 取最常播放的曲目
