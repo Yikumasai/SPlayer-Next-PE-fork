@@ -31,12 +31,20 @@ const likedAccounts = computed(() =>
 
 const route = useRoute();
 
-/** 当前选中的插件账号，未选中或账号已失效时为空；首页入口经 ?tab=plugin:<id> 直达 */
-const selectedPluginId = ref<string | null>(
-  typeof route.query.tab === "string" && route.query.tab.startsWith(PLUGIN_TAB_PREFIX)
-    ? route.query.tab.slice(PLUGIN_TAB_PREFIX.length)
-    : null,
-);
+/** 当前选中的插件账号，未选中或账号已失效时为空 */
+const selectedPluginId = ref<string | null>(null);
+
+/**
+ * 首页入口经 ?tab=plugin:<id> 直达插件账号，页面被缓存时每次激活都重新读取
+ */
+const applyQueryTab = (): void => {
+  const tab = route.query.tab;
+  if (typeof tab === "string" && tab.startsWith(PLUGIN_TAB_PREFIX)) {
+    selectedPluginId.value = tab.slice(PLUGIN_TAB_PREFIX.length);
+  }
+};
+applyQueryTab();
+onActivated(applyQueryTab);
 const activeAccount = computed(
   () => likedAccounts.value.find((account) => account.pluginId === selectedPluginId.value) ?? null,
 );
