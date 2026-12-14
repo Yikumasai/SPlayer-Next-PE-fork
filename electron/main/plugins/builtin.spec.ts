@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   cookies: vi.fn(),
   session: vi.fn(),
   clearQQ: vi.fn(),
+  merge: vi.fn(),
 }));
 
 vi.mock("electron", () => ({ app: { getVersion: () => "test" } }));
@@ -40,6 +41,7 @@ vi.mock("@main/apis/qqmusic/core/request", () => ({
   qmRequest: mocks.qm,
   getQQMusicUin: mocks.uin,
   getQQMusicCookies: mocks.cookies,
+  mergeQQMusicCookies: mocks.merge,
 }));
 vi.mock("@main/apis/kugou", () => ({ callKugou: mocks.callKG, getKugouSession: mocks.session }));
 vi.mock("@main/apis/kugou/core/request", () => ({ kgGatewayRequest: mocks.kg }));
@@ -251,12 +253,23 @@ describe("QQ 音乐", () => {
 
   it("仅能向本人自建歌单写入，目录编号从服务端获取", async () => {
     const args = { userId: "123", playlistId: "own:42", songIds: [12] };
-    mocks.qm
-      .mockResolvedValueOnce({ v_playlist: [] })
-      .mockResolvedValueOnce({ v_playlist: [{ tid: 42, dirId: 9 }] })
-      .mockResolvedValueOnce({ retCode: 0 });
-    await expect(pluginWriteQQPlaylist(args)).rejects.toThrow();
-    expect(await pluginWriteQQPlaylist(args)).toBe(true);
+    mocks.cookies.mockReturnValue({ qm_keyst: "Q_Hkey" });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ code: 0, req_0: { data: { v_playlist: [] } } }))
+        .mockResolvedValueOnce(
+          Response.json({ code: 0, req_0: { data: { v_playlist: [{ tid: 42, dirId: 9 }] } } }),
+        ),
+    );
+    mocks.qm.mockResolvedValueOnce({ retCode: 0 });
+    try {
+      await expect(pluginWriteQQPlaylist(args)).rejects.toThrow("不可写");
+      expect(await pluginWriteQQPlaylist(args)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(mocks.qm).toHaveBeenLastCalledWith(
       "music.musicasset.PlaylistDetailWrite",
       "AddSonglist",
@@ -265,30 +278,103 @@ describe("QQ 音乐", () => {
     );
   });
 
-  it("区分喜欢、自建和收藏列表，并按偏移量读取私有歌单", async () => {
-    mocks.qm
-      .mockResolvedValueOnce({
+  it("补取标识期间切换账号不会污染新账号", async () => {
+    mocks.cookies.mockReturnValue({ qm_keyst: "Q_Hkey" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        mocks.uin.mockReturnValue("456");
+        return Response.json({ code: 0, data: { creator: { encrypt_uin: "old" } } });
+      }),
+    );
+    try {
+      await expect(pluginLibraryLiked({ ...qq, page: 1, limit: 20 })).rejects.toThrow("账号已变更");
+      expect(mocks.merge).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("只在服务端明确返回零首时将缺失曲目视为空列表", async () => {
+    mocks.cookies.mockReturnValue({ qm_keyst: "Q_Hkey", euin: "encoded" });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ code: 0, req_0: { data: { total_song_num: 0 } } }))
+        .mockResolvedValueOnce(
+          Response.json({ code: 0, req_0: { data: { subcode: 42, total_song_num: 0 } } }),
+        ),
+    );
+    try {
+      const args = { ...qq, page: 1, limit: 20 };
+      expect(await pluginLibraryLiked(args)).toEqual({ items: [], total: 0, hasMore: false });
+      await expect(pluginLibraryLiked(args)).rejects.toThrow("0/42");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("微信登录缺少加密标识时从主页补取，区分喜欢、自建和收藏列表", async () => {
+    mocks.cookies.mockReturnValue({ qm_keyst: "W_Xkey" });
+    const bodies: { comm: Record<string, unknown>; req_0: Record<string, unknown> }[] = [];
+    const data: Record<string, unknown> = {
+      GetPlaylistByUin: {
         v_playlist: [
           { dirId: 201, tid: 1, dirName: "喜欢" },
-          { tid: 2, dirName: "我创建的" },
+          { dirId: 1, tid: 2, dirName: "我创建的" },
         ],
-      })
-      .mockResolvedValueOnce({ v_list: [{ tid: 3, title: "我收藏的" }] })
-      .mockResolvedValue({ songlist: [qqSong], total_song_num: 101 });
-    expect((await pluginLibraryPlaylists(qq)).map((p) => p.id)).toEqual(["own:2", "3"]);
-    const page = await pluginLibraryLiked({ ...qq, page: 2, limit: 100 });
-    expect(page.hasMore).toBe(false);
-    expect(mocks.qm).toHaveBeenLastCalledWith(
-      expect.any(String),
-      "CgiGetDiss",
-      expect.objectContaining({ dirid: 201, song_begin: 100, enc_host_uin: "encoded" }),
+      },
+      CgiGetPlaylistFavInfo: { v_list: [{ tid: 3, title: "我收藏的" }], hasmore: 0 },
+      CgiGetDiss: { songlist: [qqSong], total_song_num: 101, hasmore: 0 },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes("fcg_get_profile_homepage")) {
+          expect(url).toContain("userid=123");
+          return Response.json({ code: 0, data: { creator: { encrypt_uin: "encoded" } } });
+        }
+        const body = JSON.parse(String(init?.body));
+        bodies.push(body);
+        return Response.json({ code: 0, req_0: { code: 0, data: data[body.req_0.method] } });
+      }),
     );
-    await pluginLibraryPlaylist({ ...qq, id: "own:2", page: 1, limit: 100 });
-    expect(mocks.qm).toHaveBeenLastCalledWith(
-      expect.any(String),
-      "CgiGetDiss",
-      expect.objectContaining({ disstid: 2, dirid: 0 }),
+    try {
+      expect((await pluginLibraryPlaylists(qq)).map((p) => p.id)).toEqual(["own:2", "3"]);
+      expect(mocks.merge).toHaveBeenCalledWith({ euin: "encoded" });
+      expect(bodies[1].req_0.param).toMatchObject({ uin: "encoded", offset: 0 });
+      const page = await pluginLibraryLiked({ ...qq, page: 2, limit: 100 });
+      expect(page.hasMore).toBe(false);
+      expect(bodies.at(-1)).toMatchObject({
+        comm: { qq: "123", authst: "W_Xkey", tmeLoginType: 1 },
+        req_0: {
+          method: "CgiGetDiss",
+          param: { disstid: 0, dirid: 201, song_begin: 100, enc_host_uin: "encoded" },
+        },
+      });
+      await pluginLibraryPlaylist({ ...qq, id: "own:2", page: 1, limit: 100 });
+      expect(bodies.at(-1)?.req_0.param).toMatchObject({ disstid: 2, dirid: 0 });
+      expect(mocks.qm).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("账号读取歌单失败时回退到公开歌单", async () => {
+    mocks.cookies.mockReturnValue({ qm_keyst: "Q_Hkey", euin: "encoded" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ code: 0, req_0: { code: 4000 } })),
     );
+    mocks.qm.mockResolvedValueOnce({ songlist: [qqSong], dirinfo: { title: "公开" } });
+    try {
+      const result = await pluginLibraryPlaylist({ ...qq, id: "9", page: 1, limit: 20 });
+      expect(result.info?.name).toBe("公开");
+      await expect(pluginLibraryLiked({ ...qq, page: 1, limit: 20 })).rejects.toThrow("CgiGetDiss");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

@@ -1,5 +1,10 @@
 import { callQQMusic } from "@main/apis/qqmusic";
-import { getQQMusicCookies, getQQMusicUin, qmRequest } from "@main/apis/qqmusic/core/request";
+import {
+  getQQMusicCookies,
+  getQQMusicUin,
+  mergeQQMusicCookies,
+  qmRequest,
+} from "@main/apis/qqmusic/core/request";
 import { normalizeQMSong, type QMAudioInfo } from "@main/apis/qqmusic/core/song";
 import { getLocale } from "@main/utils/i18n";
 import type {
@@ -175,16 +180,31 @@ const personalSongs = async (): Promise<DiscoverHomeSection[]> => {
   }));
 };
 
+/** 账号接口网关，与 mygo 插件一致使用 req_0 包装 */
+const AUTH_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg";
+/** 公开主页接口，可按数字账号查询收藏和歌单接口所需的加密标识 */
+const PROFILE_URL = "https://c6.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg";
+/** 账号接口超时 */
+const AUTH_TIMEOUT_MS = 10000;
+
+interface Account {
+  musicid: string;
+  musickey: string;
+  /** 1 为微信登录，2 为 QQ 登录 */
+  loginType: number;
+}
+
 /**
  * 获取当前账号的自建歌单及写入所需的目录编号
- * @param uin - QQ 音乐账号
+ * @param account - QQ 音乐账号
  * @returns 自建歌单
  */
-const ownedPlaylists = (uin: string) =>
-  qmRequest<{ v_playlist: PlaylistRow[] }>(
+const ownedPlaylists = (account: Account) =>
+  authRpc<{ v_playlist?: PlaylistRow[] }>(
+    account,
     "music.musicasset.PlaylistBaseRead",
     "GetPlaylistByUin",
-    { uin },
+    { uin: account.musicid },
   );
 
 /**
@@ -197,8 +217,12 @@ export const writeQQPlaylist = async (args: QQPlaylistWrite): Promise<boolean> =
   let tid = 0;
   if ("playlistId" in args) {
     tid = Number(args.playlistId.slice(4));
-    const owned = await ownedPlaylists(args.userId);
-    const row = owned.v_playlist.find((item) => Number(item.tid || item.dissid || item.id) === tid);
+    const account = requireAccount();
+    if (account.musicid !== args.userId) throw new Error("QQ 音乐账号已变更");
+    const owned = await ownedPlaylists(account);
+    const row = owned.v_playlist?.find(
+      (item) => Number(item.tid || item.dissid || item.id) === tid,
+    );
     dirId = Number(row?.dirId);
     if (
       !Number.isSafeInteger(tid) ||
@@ -228,103 +252,200 @@ export const writeQQPlaylist = async (args: QQPlaylistWrite): Promise<boolean> =
 };
 
 /**
- * 获取账号的自建与收藏歌单，收藏接口使用加密账号标识
- * @returns 与公开歌单区分的自建歌单和收藏歌单
+ * 读取已保存的登录凭据，微信和 QQ 登录统一为数字账号与 musickey
+ * @returns 凭据，未登录时为空
+ */
+const readAccount = (): Account | null => {
+  const cookies = getQQMusicCookies();
+  const musicid = getQQMusicUin();
+  const musickey = cookies.qm_keyst || cookies.qqmusic_key || "";
+  if (!/^\d+$/.test(musicid) || !/[1-9]/.test(musicid) || !musickey) return null;
+  const loginType = Number(cookies.tmeLoginType) || (musickey.startsWith("W_X") ? 1 : 2);
+  return { musicid, musickey, loginType };
+};
+
+/**
+ * 读取必须存在的登录凭据
+ * @returns 凭据
+ */
+const requireAccount = (): Account => {
+  const account = readAccount();
+  if (!account)
+    throw new Error(getLocale() === "en-US" ? "Sign in to QQ Music" : "请先登录 QQ 音乐");
+  return account;
+};
+
+/**
+ * 携带账号凭据请求 QQ 音乐，comm 与 Cookie 同时提供账号和登录方式
+ * @param account - 登录凭据
+ * @param module - 业务模块
+ * @param method - 业务方法
+ * @param param - 业务参数
+ * @returns 业务数据
+ */
+const authRpc = async <T>(
+  account: Account,
+  module: string,
+  method: string,
+  param: Record<string, unknown>,
+): Promise<T> => {
+  const { musicid, musickey, loginType } = account;
+  const response = await fetch(AUTH_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Referer: "https://y.qq.com/",
+      "User-Agent": "QQMusic 14090008(android 10)",
+      Cookie: `uin=${musicid}; qqmusic_uin=${musicid}; qm_keyst=${musickey}; qqmusic_key=${musickey}`,
+    },
+    body: JSON.stringify({
+      comm: {
+        ct: 11,
+        cv: 14090008,
+        v: 14090008,
+        chid: "10003505",
+        tmeAppID: "qqmusic",
+        qq: musicid,
+        authst: musickey,
+        tmeLoginType: loginType,
+      },
+      req_0: { module, method, param },
+    }),
+    signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`QQ 音乐 ${method} 请求失败：HTTP ${response.status}`);
+  const body = (await response.json()) as {
+    code?: number;
+    req_0?: { code?: number; subcode?: number; data?: T };
+  };
+  const code = body.req_0?.code || body.req_0?.subcode || 0;
+  if (body.code !== 0 || code !== 0 || body.req_0?.data == null)
+    throw new Error(`QQ 音乐 ${method} 失败：${body.code}/${code}`);
+  return body.req_0.data;
+};
+
+/**
+ * 获取收藏和私有歌单接口所需的加密账号标识，登录未返回时从公开主页补取并保存
+ * @param account - 登录凭据
+ * @returns 加密账号标识
+ */
+const encryptedUin = async (account: Account): Promise<string> => {
+  const saved = getQQMusicCookies().euin;
+  if (saved) return saved;
+  const query = new URLSearchParams({
+    ct: "20",
+    cv: "4747474",
+    cid: "205360838",
+    userid: account.musicid,
+    format: "json",
+  });
+  const response = await fetch(`${PROFILE_URL}?${query}`, {
+    headers: { Referer: "https://y.qq.com/", "User-Agent": "Mozilla/5.0" },
+    signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`QQ 音乐主页请求失败：HTTP ${response.status}`);
+  const body = (await response.json()) as {
+    code?: number;
+    subcode?: number;
+    data?: { creator?: { encrypt_uin?: string } };
+  };
+  const euin = body.code === 0 && !body.subcode ? body.data?.creator?.encrypt_uin : undefined;
+  if (!euin) throw new Error("QQ 音乐未返回加密账号标识");
+  if (getQQMusicUin() !== account.musicid) throw new Error("QQ 音乐账号已变更");
+  mergeQQMusicCookies({ euin });
+  return euin;
+};
+
+/**
+ * 判断接口的 hasmore 字段是否表示还有下一页
+ * @param value - hasmore 字段
+ * @returns 是否还有下一页
+ */
+const hasMorePages = (value: unknown): boolean => value === true || Number(value) === 1;
+
+/**
+ * 获取账号的自建与收藏歌单，排除单独展示的「我喜欢」
+ * @returns 自建歌单在前、收藏歌单在后
  */
 const libraryPlaylists = async () => {
-  const uin = getQQMusicUin();
-  if (uin === "0") return { list: [] };
-  const euin = getQQMusicCookies().euin;
-  const owned = ownedPlaylists(uin);
-  /** 按实际返回条数推进收藏歌单偏移量 */
+  const account = readAccount();
+  if (!account) return { list: [] };
+  /** 收藏歌单获取失败时仍允许向自建歌单加歌 */
   const saved = async () => {
+    const euin = await encryptedUin(account);
     const rows: PlaylistRow[] = [];
-    while (euin && rows.length < 500) {
-      const data = await qmRequest<{ v_list: PlaylistRow[]; hasmore?: number | boolean }>(
+    while (rows.length < 500) {
+      const page = await authRpc<{ v_list?: PlaylistRow[]; hasmore?: number | boolean }>(
+        account,
         "music.musicasset.PlaylistFavRead",
         "CgiGetPlaylistFavInfo",
         { uin: euin, offset: rows.length, size: 100 },
       );
-      if (!data.v_list?.length) break;
-      rows.push(...data.v_list);
-      if (!Number(data.hasmore) && String(data.hasmore) !== "true") break;
+      if (!page.v_list?.length) break;
+      rows.push(...page.v_list);
+      if (!hasMorePages(page.hasmore)) break;
     }
     return rows;
   };
-  const [created, favorites] = await Promise.allSettled([owned, saved()]);
-  if (created.status === "rejected" && (favorites.status === "rejected" || !favorites.value.length))
-    throw created.reason;
-  const lists = [
-    created.status === "fulfilled" ? (created.value.v_playlist ?? []) : [],
-    favorites.status === "fulfilled" ? favorites.value : [],
-  ];
+  const [owned, favorites] = await Promise.allSettled([ownedPlaylists(account), saved()]);
+  if (owned.status === "rejected" && (favorites.status === "rejected" || !favorites.value.length))
+    throw owned.reason;
+  const created = owned.status === "fulfilled" ? (owned.value.v_playlist ?? []) : [];
+  const seen = new Set<string>();
   return {
-    list: lists.flatMap((rows, index) =>
-      rows.flatMap((row) => {
-        const id = row.tid || row.dissid || row.id;
-        const name = row.dirName || row.title || row.dissname || row.name;
-        if (!id || !name || Number(row.dirId) === 201) return [];
-        return [
-          {
-            id: index === 0 ? "own:" + id : String(id),
-            name,
-            cover: row.bigpicUrl || row.picUrl || row.picurl || row.coverUrl || row.logo,
-            description: row.desc,
-            trackCount: row.songNum ?? row.songnum,
-          },
-        ];
-      }),
+    list: [created, favorites.status === "fulfilled" ? favorites.value : []].flatMap(
+      (rows, index) =>
+        rows.flatMap((row) => {
+          const id = String(row.tid || row.dissid || row.id || "");
+          const name = row.dirName || row.title || row.dissname || row.name;
+          if (!id || !name || seen.has(id) || Number(row.dirId) === 201) return [];
+          seen.add(id);
+          return [
+            {
+              id: index === 0 ? "own:" + id : id,
+              name,
+              cover: row.bigpicUrl || row.picUrl || row.picurl || row.coverUrl || row.logo,
+              description: row.desc,
+              trackCount: row.songNum ?? row.songnum,
+            },
+          ];
+        }),
     ),
   };
 };
 
 /**
- * 分页加载「我喜欢」、私有歌单或公开歌单
- * @param args - 分页参数，未指定歌单时读取喜欢列表
- * @returns 歌单信息、歌曲及后续页标记
+ * 将歌单接口返回整理为分页结果，按请求条数推进并优先信任 hasmore
+ * @param data - 歌单接口返回
+ * @param offset - 本页起始位置
+ * @param limit - 每页条数
+ * @param id - 歌单 ID，喜欢列表为空
+ * @returns 分页结果
  */
-const playlist = async ({
-  id,
-  page,
-  limit,
-}: LibraryPageReq & { id?: string }): Promise<LibraryPlaylistRes> => {
-  const offset = (page - 1) * limit;
-  const own = !id || id.startsWith("own:");
-  const disstid = id ? Number(id.replace(/^own:/, "")) : 0;
-  if (id && (!Number.isSafeInteger(disstid) || disstid <= 0)) throw new Error("无效的 QQ 音乐歌单");
-  const params = { disstid, song_begin: offset, song_num: limit };
-  const data = own
-    ? await qmRequest<PlaylistPage>("music.srfDissInfo.DissInfo", "CgiGetDiss", {
-        ...params,
-        dirid: id ? 0 : 201,
-        tag: true,
-        userinfo: true,
-        orderlist: true,
-        enc_host_uin: getQQMusicCookies().euin,
-      })
-    : await qmRequest<PlaylistPage>("music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo", {
-        ...params,
-        userinfo: 1,
-        tag: 1,
-        orderlist: 1,
-        onlysonglist: 0,
-        enc_host_uin: "",
-      });
-  if (Number(data.code) || Number(data.subcode) || !Array.isArray(data.songlist))
-    throw new Error("QQ 音乐歌单不可用");
-  const list = data.songlist.map(song);
+const toPlaylistPage = (
+  data: PlaylistPage,
+  offset: number,
+  limit: number,
+  id?: string,
+): LibraryPlaylistRes => {
+  if (Number(data.code) || Number(data.subcode))
+    throw new Error(`QQ 音乐歌单读取失败：${data.code ?? 0}/${data.subcode ?? 0}`);
+  if (data.total_song_num === 0 && data.songlist == null)
+    return { list: [], total: 0, hasMore: false };
+  if (!Array.isArray(data.songlist)) throw new Error("QQ 音乐未返回歌单曲目");
+  const list = data.songlist.map(song).filter((item) => item.id);
   const total = Number(data.total_song_num) || undefined;
   const info = data.dirinfo;
   return {
     list,
     total,
     hasMore:
-      list.length > 0 &&
-      (total
-        ? offset + list.length < total
-        : data.hasmore == null
-          ? list.length === limit
-          : !!Number(data.hasmore)),
+      data.songlist.length > 0 &&
+      (data.hasmore != null
+        ? hasMorePages(data.hasmore)
+        : total
+          ? offset + limit < total
+          : data.songlist.length === limit),
     info:
       id && info?.title
         ? {
@@ -339,10 +460,96 @@ const playlist = async ({
   };
 };
 
+/**
+ * 用账号凭据读取「我喜欢」或指定歌单的一页
+ * @param account - 登录凭据
+ * @param disstid - 歌单 ID，喜欢列表为 0
+ * @param dirid - 目录 ID，喜欢列表为 201
+ * @param offset - 本页起始位置
+ * @param limit - 每页条数
+ * @returns 歌单接口返回
+ */
+const accountDiss = async (
+  account: Account,
+  disstid: number,
+  dirid: number,
+  offset: number,
+  limit: number,
+): Promise<PlaylistPage> =>
+  authRpc<PlaylistPage>(account, "music.srfDissInfo.DissInfo", "CgiGetDiss", {
+    disstid,
+    dirid,
+    tag: true,
+    song_begin: offset,
+    song_num: limit,
+    userinfo: true,
+    orderlist: true,
+    enc_host_uin: await encryptedUin(account),
+  });
+
+/**
+ * 分页加载账号「我喜欢」
+ * @param args - 分页参数
+ * @returns 喜欢的歌曲及后续页标记
+ */
+const libraryLiked = async ({ page, limit }: LibraryPageReq): Promise<LibraryPlaylistRes> => {
+  const offset = (page - 1) * limit;
+  return toPlaylistPage(await accountDiss(requireAccount(), 0, 201, offset, limit), offset, limit);
+};
+
+/**
+ * 分页加载歌单，登录后先按账号读取以支持私有歌单，失败或未登录时读取公开歌单
+ * @param args - 歌单 ID 与分页参数
+ * @returns 歌单信息、歌曲及后续页标记
+ */
+const libraryPlaylist = async ({
+  id,
+  page,
+  limit,
+}: LibraryPageReq & { id: string }): Promise<LibraryPlaylistRes> => {
+  const offset = (page - 1) * limit;
+  // 旧版本以 own: 前缀区分自建歌单，兼容已保存的歌单地址
+  const disstid = Number(id.replace(/^own:/, ""));
+  if (!Number.isSafeInteger(disstid) || disstid <= 0) throw new Error("无效的 QQ 音乐歌单");
+  const account = readAccount();
+  let accountError: unknown;
+  if (account) {
+    try {
+      return toPlaylistPage(
+        await accountDiss(account, disstid, 0, offset, limit),
+        offset,
+        limit,
+        id,
+      );
+    } catch (error) {
+      accountError = error;
+    }
+  }
+  try {
+    const data = await qmRequest<PlaylistPage>(
+      "music.srfDissInfo.aiDissInfo",
+      "uniform_get_Dissinfo",
+      {
+        disstid,
+        song_begin: offset,
+        song_num: limit,
+        userinfo: 1,
+        tag: 1,
+        orderlist: 1,
+        onlysonglist: 0,
+        enc_host_uin: "",
+      },
+    );
+    return toPlaylistPage(data, offset, limit, id);
+  } catch (error) {
+    throw accountError ?? error;
+  }
+};
+
 export const qqLibrary = {
-  libraryLiked: playlist,
+  libraryLiked,
   libraryPlaylists,
-  libraryPlaylist: playlist,
+  libraryPlaylist,
   /** 登录后追加私人推荐，游客可浏览公开歌单和榜单 */
   discoverHome: async () => {
     const en = getLocale() === "en-US";
