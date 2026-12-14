@@ -2102,7 +2102,7 @@
     },
     "platformLogin": {
       "title": "Log in to {name} Account",
-      "desc": "Log in to retrieve playback streams directly from the platform",
+      "desc": "Sign in for recommendations, liked songs and playlists",
       "loginWeb": "Web Login",
       "loginQr": "QR Login",
       "loginQrQQ": "QQ QR Login",
@@ -2358,6 +2358,7 @@
       "label": "Installed Plugins"
     },
     "plugins": {
+      "builtin": "Built-in",
       "securityWarningTitle": "Mind the security risks before installing",
       "securityWarning": "Plugins are third-party code. The app sandboxes them as much as possible, but the risk cannot be fully eliminated — a malicious plugin may access your data or perform dangerous actions. Only install plugins from sources you trust.",
       "hint": "Install from local file or URL",

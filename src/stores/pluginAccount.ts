@@ -6,6 +6,8 @@ import { usePluginsStore } from "@/stores/plugins";
 /** 插件声明的平台账号 */
 export interface PluginAccountEntry {
   pluginId: string;
+  /** 随应用交付的平台可额外使用微信扫码或手动登录 */
+  builtinPlatform?: "qqmusic" | "kugou";
   /** 平台展示名 */
   name: string;
   /** 账号曲库对应的独立来源 key */
@@ -51,6 +53,8 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
   const plugins = usePluginsStore();
 
   const profiles = ref<Record<string, PlatformProfile>>({});
+  /** 每个账号仅保留当前请求的标识，请求结束或停用时删除 */
+  const checkingProfiles = shallowReactive(new Map<string, symbol>());
   const likedTracks = shallowRef<Record<string, Track[]>>({});
   const likedLoading = ref<Record<string, boolean>>({});
   const playlists = shallowRef<Record<string, PluginPlaylistInfo[]>>({});
@@ -69,6 +73,7 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
       return [
         {
           pluginId: info.manifest.id,
+          builtinPlatform: info.manifest.builtinPlatform,
           name: account.name,
           source: account.source,
           userIdLabel: account.userIdLabel ?? "ID",
@@ -80,6 +85,9 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
     }),
   );
 
+  /** 第三方脚本共用通用扫码面板，内置平台保留各自的登录选项 */
+  const scriptAccounts = computed(() => accounts.value.filter((item) => !item.builtinPlatform));
+
   /** 已登录的插件账号 */
   const loggedInAccounts = computed(() =>
     accounts.value.filter((account) => profiles.value[account.pluginId]),
@@ -90,6 +98,7 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
    * @param pluginId - 插件标识
    */
   const clear = (pluginId: string): void => {
+    checkingProfiles.delete(pluginId);
     generations.set(pluginId, (generations.get(pluginId) ?? 0) + 1);
     const { [pluginId]: _profile, ...restProfiles } = profiles.value;
     profiles.value = restProfiles;
@@ -106,22 +115,29 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
    * @returns 账号资料，未登录为 null
    */
   const refreshProfile = async (pluginId: string): Promise<PlatformProfile | null> => {
-    const latest = await window.api.plugins.accountProfile(pluginId);
-    if (!latest) {
-      if (profiles.value[pluginId]) clear(pluginId);
-      return null;
+    const request = Symbol();
+    checkingProfiles.set(pluginId, request);
+    try {
+      const latest = await window.api.plugins.accountProfile(pluginId);
+      if (checkingProfiles.get(pluginId) !== request) return null;
+      if (!latest) {
+        if (profiles.value[pluginId]) clear(pluginId);
+        return null;
+      }
+      if (profiles.value[pluginId] && profiles.value[pluginId].userId !== latest.userId) {
+        clear(pluginId);
+      }
+      const profile: PlatformProfile = {
+        userId: latest.userId,
+        nickname: latest.nickname || latest.userId,
+        avatarUrl: latest.avatarUrl ?? "",
+        isVip: latest.isVip === true,
+      };
+      profiles.value = { ...profiles.value, [pluginId]: profile };
+      return profile;
+    } finally {
+      if (checkingProfiles.get(pluginId) === request) checkingProfiles.delete(pluginId);
     }
-    if (profiles.value[pluginId] && profiles.value[pluginId].userId !== latest.userId) {
-      clear(pluginId);
-    }
-    const profile: PlatformProfile = {
-      userId: latest.userId,
-      nickname: latest.nickname || latest.userId,
-      avatarUrl: latest.avatarUrl ?? "",
-      isVip: latest.isVip === true,
-    };
-    profiles.value = { ...profiles.value, [pluginId]: profile };
-    return profile;
   };
 
   /**
@@ -205,6 +221,8 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
 
   return {
     accounts,
+    scriptAccounts,
+    checkingProfiles,
     loggedInAccounts,
     profiles,
     likedTracks,

@@ -280,7 +280,8 @@ interface RefreshCredentialData {
 }
 
 /**
- * 执行 LoginServer.Login（loginMode=2）向服务端请求刷新 musickey
+ * 刷新当前账号的播放凭据，丢弃登录状态变化前的响应
+ * @returns 是否已将新凭据写入当前会话
  */
 const performRefreshCredential = async (): Promise<boolean> => {
   const cookies = getQQMusicCookies();
@@ -338,7 +339,7 @@ const performRefreshCredential = async (): Promise<boolean> => {
       return false;
     }
     const data = inner?.data as RefreshCredentialData | undefined;
-    if (!data?.musickey) return false;
+    if (!data?.musickey || cookies !== getQQMusicCookies()) return false;
 
     const refreshed: Record<string, string> = {
       qm_keyst: data.musickey,

@@ -36,13 +36,6 @@ useLiquidGlassEl(homeHeroPlayRef, { filterId: "lgIos27Circle", force: isIosGlass
 /** 首页平台：NCM 或插件来源 */
 const { platforms, active: homePlatform, select: selectHomePlatform } = useHomePlatform();
 const isPluginHome = computed(() => Boolean(homePlatform.value.pluginId));
-/** 插件平台首页分区 */
-const {
-  sections: pluginSections,
-  loading: pluginLoading,
-  error: pluginError,
-  load: loadPluginHome,
-} = usePluginHome(homePlatform);
 
 /** 当前插件平台对应的账号，未声明账号时为空 */
 const pluginAccountEntry = computed(() =>
@@ -64,6 +57,14 @@ const pluginAccountKey = computed(() =>
     ? `${pluginAccountEntry.value.pluginId}:${pluginProfile.value.userId}`
     : "",
 );
+/** 插件平台首页按账号隔离缓存 */
+const {
+  sections: pluginSections,
+  loading: pluginLoading,
+  error: pluginError,
+  load: loadPluginHome,
+} = usePluginHome(homePlatform, pluginAccountKey);
+
 /** 当前插件账号的喜欢列表是否已加载结束 */
 const pluginLikedReady = computed(() => {
   const account = pluginAccountEntry.value;
@@ -89,6 +90,7 @@ const {
   playAll: playHero,
   addToQueue: addHeroToQueue,
   load: loadHero,
+  reset: resetHero,
 } = useDailyRecommend(() => {
   if (!isPluginHome.value) return null;
   const account = pluginAccountEntry.value;
@@ -139,13 +141,16 @@ onActivated(() => {
 
 // 切换平台时加载对应首页，插件平台顺带加载账号喜欢列表供 hero 与试试手气使用
 watch(
-  () => homePlatform.value.key,
+  [
+    () => homePlatform.value.key,
+    pluginAccountKey,
+    () => pluginAccount.checkingProfiles.has(homePlatform.value.pluginId ?? ""),
+  ],
   () => {
-    if (!isPluginHome.value) {
-      void loadDiscover();
-      return;
-    }
-    void loadPluginHome();
+    const id = homePlatform.value.pluginId;
+    resetHero();
+    if (!id) void loadDiscover();
+    void loadPluginHome(false, !!id && pluginAccount.checkingProfiles.has(id));
   },
   { immediate: true },
 );
@@ -167,7 +172,7 @@ watch(
 
 // hero 等平台数据就绪后再挑选，避免喜欢列表逐页加载时反复刷新
 watch(
-  [() => homePlatform.value.key, pluginSections, pluginLoading, pluginLikedReady],
+  [() => homePlatform.value.key, pluginAccountKey, pluginSections, pluginLoading, pluginLikedReady],
   () => {
     if (isPluginHome.value && (pluginLoading.value || !pluginLikedReady.value)) return;
     void loadHero();

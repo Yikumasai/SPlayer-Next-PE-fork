@@ -551,7 +551,7 @@ const api = {
      * @returns 可播放曲目及分页信息
      */
     search: (args: PluginSearchArgs) => ipcRenderer.invoke("plugin:search", args),
-    accountQr: (pluginId) => ipcRenderer.invoke("plugin:accountQr", pluginId),
+    accountQr: (pluginId, method) => ipcRenderer.invoke("plugin:accountQr", pluginId, method),
     accountQrCheck: (pluginId, key) => ipcRenderer.invoke("plugin:accountQrCheck", pluginId, key),
     accountProfile: (pluginId) => ipcRenderer.invoke("plugin:accountProfile", pluginId),
     accountLogout: (pluginId) => ipcRenderer.invoke("plugin:accountLogout", pluginId),

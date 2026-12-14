@@ -8,7 +8,13 @@ vi.mock("@main/database/sessions", () => ({
 vi.mock("@main/utils/logger", () => ({ coreLog: { info: vi.fn(), warn: vi.fn() } }));
 
 import search from "../modules/search";
-import { clearQQMusicCookies, mergeQQMusicCookies, qmRequest } from "./request";
+import {
+  clearQQMusicCookies,
+  getQQMusicCookies,
+  mergeQQMusicCookies,
+  qmRequest,
+  refreshQMCredential,
+} from "./request";
 
 const fetchMock = vi.fn();
 
@@ -48,6 +54,17 @@ describe("QQ 搜索签名请求", () => {
       '{"comm":{"ct":"11","cv":"14090508","v":"14090508","tmeAppID":"qqmusic","phonetype":"EBG-AN10","deviceScore":"553.47","devicelevel":"50","newdevicelevel":"20","rom":"HuaWei/EMOTION/EmotionUI_14.2.0","os_ver":"12","OpenUDID":"0","OpenUDID2":"0","QIMEI36":"0","udid":"0","chid":"0","aid":"0","oaid":"0","taid":"0","tid":"0","wid":"0","uid":"0","sid":"0","modeSwitch":"6","teenMode":"0","ui_mode":"2","nettype":"1020","v4ip":"","uin":"0"},"request":{"module":"test.module","method":"Test","param":{"text":"中文 /+="}}}',
     );
     expect(init.headers.Cookie).toBe("tmeLoginType=-1;");
+  });
+
+  it("旧账号的刷新请求不能覆盖期间切换的新会话", async () => {
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    const refreshing = refreshQMCredential();
+    clearQQMusicCookies();
+    mergeQQMusicCookies({ uin: "987", qm_keyst: "next" });
+    pending.resolve(Response.json({ code: 0, request: { code: 0, data: { musickey: "stale" } } }));
+    expect(await refreshing).toBe(false);
+    expect(getQQMusicCookies()).toEqual({ uin: "987", qm_keyst: "next" });
   });
 
   it("未启用签名的接口保留原网关和登录凭据", async () => {

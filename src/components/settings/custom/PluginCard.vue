@@ -76,6 +76,9 @@ const onMenuSelect = (key: string): void => {
   >
     <!-- 待更新：紧贴名字 -->
     <template #name-suffix>
+      <STag v-if="info.manifest.builtinPlatform" size="small" round>
+        {{ t("settings.plugins.builtin") }}
+      </STag>
       <SButton
         v-if="info.updateInfo"
         class="shrink-0"
@@ -141,7 +144,7 @@ const onMenuSelect = (key: string): void => {
             {{ t("common.configure") }}
           </SButton>
         </div>
-        <div class="shrink-0">
+        <div v-if="!info.manifest.builtinPlatform" class="shrink-0">
           <SDropdownMenu :items="menuItems" align="end" @select="onMenuSelect">
             <template #trigger>
               <SButton variant="secondary" size="small">

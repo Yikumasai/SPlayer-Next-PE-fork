@@ -70,9 +70,10 @@ export const useHomePlatform = () => {
 /**
  * 插件平台首页内容
  * @param platform - 当前首页平台
+ * @param accountKey - 当前账号标识，空字符串表示游客
  * @returns 首页分区、加载状态与拉取方法
  */
-export const usePluginHome = (platform: Ref<HomePlatform>) => {
+export const usePluginHome = (platform: Ref<HomePlatform>, accountKey: Ref<string>) => {
   const sections = shallowRef<PluginHomeSection[]>([]);
   const loading = ref(false);
   const error = ref("");
@@ -82,14 +83,16 @@ export const usePluginHome = (platform: Ref<HomePlatform>) => {
   /**
    * 拉取当前插件平台的首页
    * @param force - 是否忽略缓存
+   * @param checking - 等待账号资料时清空旧分区，防止以游客身份缓存账号推荐
    */
-  const load = async (force = false): Promise<void> => {
-    const { key, pluginId, source } = platform.value;
+  const load = async (force = false, checking = false): Promise<void> => {
+    const { pluginId, source } = platform.value;
+    const key = JSON.stringify([platform.value.key, accountKey.value]);
     const current = ++token;
     error.value = "";
-    if (!pluginId || !source) {
+    if (!pluginId || !source || checking) {
       sections.value = [];
-      loading.value = false;
+      loading.value = checking;
       return;
     }
     const hit = cache.get(key);

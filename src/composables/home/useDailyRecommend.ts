@@ -118,8 +118,16 @@ export const useDailyRecommend = (plugin: () => HeroPluginContext | null = () =>
     }
   };
 
-  /** 随机来源展示，无内容则顺延下一种 */
+  let generation = 0;
+  /** 切换账号或平台时立即清除旧的推荐和待播放队列 */
+  const reset = (): void => {
+    generation++;
+    slide.value = null;
+    loading.value = true;
+  };
+  /** 随机选择有内容的来源，丢弃切换平台前的异步结果 */
   const load = async (): Promise<void> => {
+    const current = ++generation;
     loading.value = true;
     const ctx = plugin();
     const kinds: HeroKind[] = ["local"];
@@ -134,6 +142,7 @@ export const useDailyRecommend = (plugin: () => HeroPluginContext | null = () =>
     let next: HeroSource | null = null;
     for (let offset = 0; offset < kinds.length && !next; offset++) {
       next = await tryBuild(kinds[(start + offset) % kinds.length]);
+      if (generation !== current) return;
     }
     slide.value = next;
     loading.value = false;
@@ -160,5 +169,5 @@ export const useDailyRecommend = (plugin: () => HeroPluginContext | null = () =>
     if (added > 0) toast.success(t("home.hero.added", { count: added }));
   };
 
-  return { hero, loading, previewTracks, playAll, addToQueue, load };
+  return { hero, loading, previewTracks, playAll, addToQueue, load, reset };
 };

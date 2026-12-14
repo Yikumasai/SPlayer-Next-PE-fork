@@ -112,13 +112,25 @@ const tabs = computed(() => [
   { key: "playlists", label: t("search.tabs.playlists") },
 ]);
 
+/** 内置插件沿用原平台的四类搜索入口，避免同时在插件下拉框重复出现 */
+const builtinPlatforms = computed(() =>
+  plugins.list.filter((info) => info.manifest.builtinPlatform),
+);
 const platformTabs = computed(() => [
-  ...ALL_PLATFORMS.map((key) => ({ key, label: PLATFORM_SHORT_NAME[key] })),
+  ...ALL_PLATFORMS.filter((key) => {
+    const info = builtinPlatforms.value.find((item) => item.manifest.builtinPlatform === key);
+    return (
+      !info ||
+      (info.enabled &&
+        info.status.state === "ready" &&
+        isPlayablePluginSource(info.status.sources[key]))
+    );
+  }).map((key) => ({ key, label: PLATFORM_SHORT_NAME[key] })),
   ...(pluginSources.value.length ? [{ key: "plugin", label: t("search.plugins") }] : []),
 ]);
 const pluginSources = computed(() => {
   const sources = plugins.list.flatMap((info) => {
-    if (!info.enabled || info.status.state !== "ready") return [];
+    if (info.manifest.builtinPlatform || !info.enabled || info.status.state !== "ready") return [];
     return Object.entries(info.status.sources)
       .filter(([, capability]) => isPlayablePluginSource(capability))
       .map(([source, capability]) => ({
@@ -156,8 +168,18 @@ const isPluginTab = computed(
     (route.query.platform === "plugin" || !!pluginSelection.value),
 );
 const selectedPlatform = computed(() => (isPluginTab.value ? "plugin" : status.searchPlatform));
+const songPlugin = computed(() => {
+  if (isPluginTab.value) return pluginSelection.value;
+  const info = builtinPlatforms.value.find(
+    (item) => item.manifest.builtinPlatform === status.searchPlatform,
+  );
+  return info ? { pluginId: info.manifest.id, source: status.searchPlatform } : null;
+});
+const songSource = computed(() => (songPlugin.value ? "plugin" : selectedPlatform.value));
 const searchSource = computed(() =>
-  isPluginTab.value ? selectedSource.value || "plugin" : status.searchPlatform,
+  isPluginTab.value
+    ? selectedSource.value || "plugin"
+    : (songPlugin.value?.pluginId ?? status.searchPlatform),
 );
 const pluginAvailable = computed(
   () =>
@@ -266,7 +288,7 @@ const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   try {
     const offset = append ? state.items.length : 0;
     const page = append ? state.page + 1 : 1;
-    const selection = isPluginTab.value ? pluginSelection.value : null;
+    const selection = tab === "songs" ? songPlugin.value : null;
     const result = selection
       ? await window.api.plugins.search({
           ...selection,
@@ -361,6 +383,14 @@ const syncFromRoute = (): void => {
 };
 
 watch(
+  platformTabs,
+  (tabs) => {
+    if (!tabs.some((tab) => tab.key === status.searchPlatform)) status.searchPlatform = "netease";
+  },
+  { immediate: true },
+);
+
+watch(
   () => [route.name, route.query.q, route.query.tab, searchSource.value, pluginAvailable.value],
   syncFromRoute,
   {
@@ -436,7 +466,7 @@ const isEmptyResult = computed(() => {
 
 /** 搜索页播放来源上下文 */
 const playbackContext = computed<PlaybackContext>(() => ({
-  provider: isPluginTab.value ? "plugin" : status.searchPlatform,
+  provider: songSource.value,
   originId: `search:${searchSource.value}:${keyword.value}`,
   originType: "page",
   originName: keyword.value ? `${t("search.title")}: ${keyword.value}` : t("search.title"),
@@ -639,7 +669,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
         <SongList
           v-if="activeTab === 'songs'"
           :items="states.songs.items"
-          :source="isPluginTab ? 'plugin' : status.searchPlatform"
+          :source="songSource"
           :playback-context="playbackContext"
           :show-size="false"
           :hi-res-english="true"
@@ -829,7 +859,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
       <SongList
         v-if="activeTab === 'songs'"
         :items="states.songs.items"
-        :source="isPluginTab ? 'plugin' : status.searchPlatform"
+        :source="songSource"
         :playback-context="playbackContext"
         :show-size="false"
         :hi-res-english="true"

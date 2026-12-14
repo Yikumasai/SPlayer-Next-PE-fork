@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { QrLoginAdapter } from "@/apis/login/platform";
+import { pluginQrAdapter, type QrLoginAdapter } from "@/apis/login/platform";
 import { toast } from "@/composables/useToast";
 import { usePluginAccountStore, type PluginAccountEntry } from "@/stores/pluginAccount";
 import { REPO_NAME } from "@/utils/config";
@@ -31,10 +31,7 @@ const logoutOpen = computed({
 const qrAdapter = computed<QrLoginAdapter | null>(() => {
   const account = qrAccount.value;
   if (!account) return null;
-  return {
-    create: () => window.api.plugins.accountQr(account.pluginId),
-    check: (key) => window.api.plugins.accountQrCheck(account.pluginId, key),
-  };
+  return pluginQrAdapter(account.pluginId);
 });
 
 /** 二维码登录成功后同步账号资料 */
@@ -67,9 +64,9 @@ const handleLogout = async (): Promise<void> => {
 </script>
 
 <template>
-  <div v-if="pluginAccount.accounts.length > 0" class="flex flex-col gap-3">
+  <div v-if="pluginAccount.scriptAccounts.length > 0" class="flex flex-col gap-3">
     <div
-      v-for="account in pluginAccount.accounts"
+      v-for="account in pluginAccount.scriptAccounts"
       :key="account.pluginId"
       class="flex items-center justify-between gap-4 rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5"
     >

@@ -196,11 +196,13 @@ const toTrackPage = (
 /**
  * 生成插件账号的登录二维码
  * @param pluginId - 插件标识
+ * @param method - QQ 音乐可选择微信扫码
  * @returns 二维码标识与内容
  */
-export const pluginAccountQr = async (pluginId: string): Promise<AccountQrRes> => {
+export const pluginAccountQr = async (pluginId: string, method?: "wx"): Promise<AccountQrRes> => {
   const rt = accountRuntime(pluginId);
-  return qrSchema.parse(await callAction(rt, "accountQr", {}, ACTION_TIMEOUTS.accountQr));
+  const params = rt.builtin?.platform === "qqmusic" && method === "wx" ? { method } : {};
+  return qrSchema.parse(await callAction(rt, "accountQr", params, ACTION_TIMEOUTS.accountQr));
 };
 
 /**

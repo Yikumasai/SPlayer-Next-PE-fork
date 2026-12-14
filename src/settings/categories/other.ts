@@ -19,12 +19,15 @@ const otherCategory: SettingCategory = {
           type: "custom",
           component: PlatformAccount,
           componentProps: { platform: "qqmusic" },
+          visible: () =>
+            usePluginAccountStore().accounts.some((item) => item.builtinPlatform === "qqmusic"),
           fullWidth: true,
           descriptionKey: "settings.platformLogin.desc",
           keywords: [
             "settings.platformLogin.title",
             "settings.platformLogin.desc",
-            "settings.platformLogin.loginWeb",
+            "settings.platformLogin.loginQrQQ",
+            "settings.platformLogin.loginQrWX",
             "settings.platformLogin.manualCookie",
           ],
         },
@@ -33,6 +36,8 @@ const otherCategory: SettingCategory = {
           type: "custom",
           component: PlatformAccount,
           componentProps: { platform: "kugou" },
+          visible: () =>
+            usePluginAccountStore().accounts.some((item) => item.builtinPlatform === "kugou"),
           fullWidth: true,
           descriptionKey: "settings.platformLogin.desc",
           keywords: [
@@ -49,7 +54,7 @@ const otherCategory: SettingCategory = {
           fullWidth: true,
           descriptionKey: "settings.platformLogin.desc",
           keywords: ["settings.platformLogin.title", "settings.platformLogin.loginQr"],
-          visible: () => usePluginAccountStore().accounts.length > 0,
+          visible: () => usePluginAccountStore().scriptAccounts.length > 0,
         },
       ],
     },

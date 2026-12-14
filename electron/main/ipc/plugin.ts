@@ -155,7 +155,9 @@ export const registerPluginIpc = (): void => {
 
   ipcMain.handle("plugin:search", (_event, args: PluginSearchArgs) => searchPluginTracks(args));
 
-  ipcMain.handle("plugin:accountQr", (_event, pluginId: string) => pluginAccountQr(pluginId));
+  ipcMain.handle("plugin:accountQr", (_event, pluginId: string, method?: "wx") =>
+    pluginAccountQr(pluginId, method),
+  );
   ipcMain.handle("plugin:accountQrCheck", (_event, pluginId: string, key: string) =>
     pluginAccountQrCheck(pluginId, key),
   );

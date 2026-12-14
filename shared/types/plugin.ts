@@ -171,6 +171,8 @@ export interface PluginPlayerApi {
 
 /** 插件头部 JSDoc 元数据 */
 export interface PluginManifest {
+  /** 由宿主随应用交付的平台插件，外部脚本不能声明 */
+  builtinPlatform?: "qqmusic" | "kugou";
   /** 插件唯一 ID：作者声明的 @id 优先，否则按 `平台.名称` 兜底；跨版本/改源码均不变 */
   id: string;
   /** 展示名 */
@@ -484,7 +486,7 @@ export interface ActionIO {
   musicLyric: { req: MusicLyricReq; res: MusicLyricRes };
   musicPic: { req: MusicPicReq; res: MusicPicRes };
   musicComment: { req: MusicCommentReq; res: MusicCommentRes };
-  accountQr: { req: Record<string, never>; res: AccountQrRes };
+  accountQr: { req: { method?: "wx" }; res: AccountQrRes };
   accountQrCheck: { req: AccountQrCheckReq; res: AccountQrCheckRes };
   accountProfile: { req: Record<string, never>; res: PluginAccountProfile | null };
   accountLogout: { req: Record<string, never>; res: void };
@@ -827,7 +829,7 @@ export interface PluginsApi {
   /** 经插件兜底匹配封面：host 复用同一次匹配，再 musicPic */
   matchCover: (args: PluginMatchCoverArgs) => Promise<PluginMatchCoverResult>;
   /** 生成插件账号的登录二维码 */
-  accountQr: (pluginId: string) => Promise<AccountQrRes>;
+  accountQr: (pluginId: string, method?: "wx") => Promise<AccountQrRes>;
   /** 查询插件账号的二维码状态 */
   accountQrCheck: (pluginId: string, key: string) => Promise<AccountQrCheckRes>;
   /** 读取插件账号资料，未登录返回 null */

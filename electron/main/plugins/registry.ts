@@ -39,6 +39,7 @@ import { loadScript } from "./loader";
 import { dispatchHostCall } from "./host";
 import { pluginStorageDrop, pluginStorageRelease, shutdownPluginStorage } from "./storage";
 import { fetchScript } from "./net";
+import { builtinPlugins, type BuiltinPlugin } from "./builtin";
 
 const pluginsRoot = (): string => pluginsDir;
 const scriptsDir = (): string => path.join(pluginsRoot(), "scripts");
@@ -118,6 +119,8 @@ const isNewerVersion = (remote: string, current: string): boolean => {
 };
 
 export interface PluginRuntime {
+  /** 只在宿主注册时注入，绝不从脚本清单读取处理器 */
+  builtin?: BuiltinPlugin;
   hostSession?: AbortController;
   /** 首次启动任务，恢复独立来源曲目时只等待所属插件 */
   initialLoad?: Promise<void>;
@@ -178,7 +181,7 @@ class PluginRegistry extends EventEmitter {
   private hostRestartAttempts = 0;
   private hostRestartTimer: NodeJS.Timeout | null = null;
 
-  /** 应用启动时调用 */
+  /** 注册随应用交付的平台，再恢复用户安装的脚本与启用状态 */
   init(): void {
     ensureDirs();
     pluginHost.setOnHostLost(() => this.handleHostLost());
@@ -188,9 +191,38 @@ class PluginRegistry extends EventEmitter {
     const stored = readStored();
     const enabledMap = store.get("plugins.enabled") as Record<string, boolean>;
 
-    // 首先加载 stored manifest
+    for (const builtin of builtinPlugins()) {
+      const { id, platform, account } = builtin;
+      const enabled = enabledMap[id] ?? true;
+      this.runtimes.set(id, {
+        builtin,
+        account,
+        enabled,
+        manifest: {
+          id,
+          builtinPlatform: platform,
+          name: account.name,
+          version: app.getVersion(),
+          grant: ["network", "ui"],
+          apiLevel: HOST_API_LEVEL,
+          hash: "",
+          fileName: "",
+          installedAt: 0,
+        },
+        source: "",
+        status: { state: enabled ? "unloaded" : "disabled" },
+        loading: false,
+        updateInfo: null,
+        events: [],
+        controls: false,
+        settings: [],
+        menus: [],
+        pending: new Map(),
+      });
+    }
+
     for (const [id, storedManifest] of Object.entries(stored.plugins)) {
-      if (BUILTIN_SUPERSEDED_PLUGINS.has(id)) {
+      if (this.runtimes.has(id) || BUILTIN_SUPERSEDED_PLUGINS.has(id)) {
         coreLog.info(`[plugin] 跳过已内置插件 ${id}`);
         continue;
       }
@@ -318,6 +350,11 @@ class PluginRegistry extends EventEmitter {
       ...all,
       [id]: { ...all?.[id], [grant]: enabled },
     });
+    if (rt.builtin && rt.enabled) {
+      this.rejectAllPending(rt, "平台插件权限已变更", PluginErrorCodes.PERMISSION_DENIED);
+      await this.start(rt);
+      return;
+    }
     this.setStatus(rt, rt.status);
   }
 
@@ -355,6 +392,7 @@ class PluginRegistry extends EventEmitter {
   async installFromSource(raw: string): Promise<PluginInfo> {
     ensureDirs();
     const { source, manifest } = loadScript(raw, false);
+    if (this.runtimes.get(manifest.id)?.builtin) throw new Error("不能覆盖内置平台插件");
     // 脚本落盘（明文）
     const fileName = `${manifest.id}.js`;
     fs.writeFileSync(path.join(scriptsDir(), fileName), source, "utf-8");
@@ -464,6 +502,7 @@ class PluginRegistry extends EventEmitter {
    */
   async applyUpdateFromSource(id: string, rawSource: string): Promise<PluginInfo> {
     const rt = this.runtimes.get(id);
+    if (rt?.builtin) throw new Error("内置平台插件随应用更新");
     if (!rt) {
       throw Object.assign(new Error("plugin not found"), { code: PluginErrorCodes.NOT_FOUND });
     }
@@ -516,6 +555,7 @@ class PluginRegistry extends EventEmitter {
   async uninstall(id: string): Promise<void> {
     const rt = this.runtimes.get(id);
     if (!rt) return;
+    if (rt.builtin) throw new Error("内置平台插件仅支持停用");
     await this.stop(rt);
     await pluginStorageDrop(id);
     this.runtimes.delete(id);
@@ -568,7 +608,7 @@ class PluginRegistry extends EventEmitter {
   }
 
   /**
-   * 在共享宿主中启动插件并隔离本次加载会话
+   * 注册内置平台或启动脚本沙箱，隔离本次加载会话
    * @param rt - 待启动的插件运行时
    */
   private async start(rt: PluginRuntime): Promise<void> {
@@ -578,6 +618,28 @@ class PluginRegistry extends EventEmitter {
     rt.hostSession?.abort();
     const hostSession = new AbortController();
     rt.hostSession = hostSession;
+    if (rt.builtin) {
+      const { account, platform, handlers } = rt.builtin;
+      rt.loading = false;
+      const grants = this.getGrantedPermissions(id);
+      if (!grants.includes("network") || !grants.includes("ui")) {
+        this.setStatus(rt, { state: "ready", sources: {}, account: null });
+        return;
+      }
+      this.setStatus(rt, {
+        state: "ready",
+        account,
+        sources: {
+          [platform]: {
+            kind: "library",
+            name: account.name,
+            actions: Object.keys(handlers) as PluginAction[],
+            qualities: ["hi-res", "lossless", "hq", "sq", "lq"],
+          },
+        },
+      });
+      return;
+    }
     this.setStatus(rt, { state: "loading" });
 
     const userSettings = this.settingsOf(id);
@@ -708,11 +770,11 @@ class PluginRegistry extends EventEmitter {
     }
   }
 
-  /** host 进程整体丢失：按退避重载所有 enabled 插件（爆炸半径=全部，自愈） */
+  /** 共享宿主退出时仅重载托管在其中的脚本 */
   private handleHostLost(): void {
     if (this.hostRestartTimer) return; // 已安排重启
     this.hostRestartAttempts++;
-    const enabled = [...this.runtimes.values()].filter((rt) => rt.enabled);
+    const enabled = [...this.runtimes.values()].filter((rt) => rt.enabled && !rt.builtin);
     if (this.hostRestartAttempts > RESTART_MAX_ATTEMPTS) {
       for (const rt of enabled) {
         this.setStatus(rt, {
@@ -745,10 +807,10 @@ class PluginRegistry extends EventEmitter {
     rt.hostSession?.abort();
     rt.loading = false;
     // 软卸载：dispose 该插件的 vm 上下文，host 进程与其它插件不受扰
-    pluginHost.unloadPlugin(rt.manifest.id);
+    if (!rt.builtin) pluginHost.unloadPlugin(rt.manifest.id);
     this.rejectAllPending(rt, "plugin stopped", PluginErrorCodes.NOT_READY);
     this.setStatus(rt, { state: "unloaded" });
-    await pluginStorageRelease(rt.manifest.id);
+    if (!rt.builtin) await pluginStorageRelease(rt.manifest.id);
   }
 
   /** 失败并清空某插件的全部在途调用 */
