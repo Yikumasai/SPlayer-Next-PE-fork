@@ -13,7 +13,11 @@ import { QQ_PLUGIN_ID, qqSongId, usePluginAccountStore } from "@/stores/pluginAc
  * @param liked - 是否已收藏
  */
 const recordFavoriteChange = (track: Track, liked: boolean): void => {
-  window.api.stats.recordFavorite({ track, action: liked ? "add" : "remove" });
+  try {
+    window.api.stats.recordFavorite({ track: toRaw(track), action: liked ? "add" : "remove" });
+  } catch (err) {
+    console.warn("[favorite] 记录收藏统计失败", err);
+  }
 };
 
 /**
@@ -64,11 +68,7 @@ export const useFavorite = () => {
     if (!track) return false;
     if (track.source === "local") return true;
     if (track.source === "netease") return user.isLoggedIn;
-    if (qqSongId(track))
-      return (
-        !!accounts.profiles[QQ_PLUGIN_ID] &&
-        (!!accounts.likedTracks[QQ_PLUGIN_ID] || !accounts.likedLoading[QQ_PLUGIN_ID])
-      );
+    if (qqSongId(track)) return !!accounts.profiles[QQ_PLUGIN_ID];
     if (track.source === "streaming")
       return Boolean(
         track.serverId &&
@@ -81,7 +81,6 @@ export const useFavorite = () => {
   /**
    * 切换收藏
    * @param track - 歌曲
-   * @returns 是否切换成功
    */
   const toggle = async (track: Track | null | undefined): Promise<void> => {
     if (!track) return;
@@ -90,18 +89,21 @@ export const useFavorite = () => {
         toast.warning(t("liked.toast.needLogin"));
         return;
       }
+      let favorite: boolean | null;
       try {
-        const favorite =
+        favorite =
           track.source === "streaming"
             ? await streaming.toggleFavorite(track)
             : await accounts.toggleQQLike(track);
-        if (favorite === null) return;
-        recordFavoriteChange(track, favorite);
-        syncLastfmLove(track, favorite);
-        toast.success(t(favorite ? "liked.toast.added" : "liked.toast.removed"));
-      } catch {
+      } catch (err) {
+        console.warn("[favorite] 更新收藏失败", err);
         toast.error(t("liked.toast.failed"));
+        return;
       }
+      if (favorite === null) return;
+      recordFavoriteChange(track, favorite);
+      syncLastfmLove(track, favorite);
+      toast.success(t(favorite ? "liked.toast.added" : "liked.toast.removed"));
       return;
     }
     if (track.source === "local") {

@@ -427,7 +427,7 @@ export interface PluginAccountProfile {
 
 /** 内置 QQ 音乐曲库写入，取消喜欢只允许操作单曲 */
 export type QQPlaylistWrite = { userId: string } & (
-  { liked: boolean; songId: number } | { playlistId: string; songIds: number[] }
+  { liked: boolean; songId: number; songMid?: string } | { playlistId: string; songIds: number[] }
 );
 
 /** libraryLiked：分页读取账号喜欢的歌曲 */

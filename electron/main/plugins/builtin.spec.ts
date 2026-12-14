@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PluginErrorCodes } from "@shared/defaults/plugin-api";
 
 const mocks = vi.hoisted(() => ({
@@ -235,20 +235,98 @@ describe("QQ 音乐", () => {
     );
   });
 
-  it("红心只写目录 201 的单曲，拒绝失效账号和空歌曲编号", async () => {
-    const args = { userId: "123", songId: 12, liked: false };
-    await expect(pluginWriteQQPlaylist({ ...args, songId: 0 })).rejects.toThrow();
-    await expect(pluginWriteQQPlaylist({ ...args, userId: "456" })).rejects.toThrow();
-    expect(mocks.qm).not.toHaveBeenCalled();
-    mocks.qm.mockResolvedValueOnce({ retCode: 0 }).mockResolvedValueOnce({ retCode: 1000 });
-    expect(await pluginWriteQQPlaylist(args)).toBe(true);
-    expect(mocks.qm).toHaveBeenCalledWith(
-      "music.musicasset.PlaylistDetailWrite",
-      "DelSonglist",
-      expect.objectContaining({ dirId: 201, v_songInfo: [{ songId: 12, songType: 0 }] }),
-      expect.objectContaining({ singleAttempt: true }),
-    );
-    await expect(pluginWriteQQPlaylist({ ...args, liked: true })).rejects.toThrow();
+  describe("扫码登录后的 QQ 音乐红心", () => {
+    const args = { userId: "123", songId: 12, songMid: "track", liked: true };
+    const request = vi.fn();
+    /**
+     * 构造账号接口的业务响应
+     * @param data - 单曲状态或写入回执
+     * @returns 模拟网关响应
+     */
+    const reply = (data: unknown) => Response.json({ code: 0, req_0: { code: "0", data } });
+
+    beforeEach(() => {
+      mocks.cookies.mockReturnValue({ qm_keyst: "Q_Hkey", tmeLoginType: "2" });
+      vi.stubGlobal("fetch", request.mockReset());
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each([true, false])("按 MID 核对状态，单次写入目录 201，目标状态为 %s", async (liked) => {
+      request
+        .mockResolvedValueOnce(reply({ m_fan: { track: !liked } }))
+        .mockResolvedValueOnce(reply({ retCode: liked ? "0" : 0 }))
+        .mockResolvedValueOnce(reply({ m_fan: { track: liked } }));
+      expect(await pluginWriteQQPlaylist({ ...args, liked })).toBe(true);
+      const read = {
+        module: "music.musicasset.SongFavRead",
+        method: "IsSongFanByMid",
+        param: { v_songMid: ["track"] },
+      };
+      expect(
+        request.mock.calls.map(([, init]) => {
+          expect(init.headers.Cookie).toContain("qm_keyst=Q_Hkey");
+          const body = JSON.parse(init.body);
+          expect(body.comm).toMatchObject({ qq: "123", authst: "Q_Hkey", tmeLoginType: 2 });
+          return body.req_0;
+        }),
+      ).toEqual([
+        read,
+        {
+          module: "music.musicasset.PlaylistDetailWrite",
+          method: liked ? "AddSonglist" : "DelSonglist",
+          param: { dirId: 201, v_songInfo: [{ songId: 12, songType: 0 }] },
+        },
+        read,
+      ]);
+      expect(mocks.qm).not.toHaveBeenCalled();
+    });
+
+    it("状态一致时无需写入，切换账号后停止操作", async () => {
+      await expect(pluginWriteQQPlaylist({ ...args, songId: 0 })).rejects.toThrow();
+      await expect(pluginWriteQQPlaylist({ ...args, userId: "456" })).rejects.toThrow("账号已变更");
+      expect(request).not.toHaveBeenCalled();
+      request.mockResolvedValueOnce(reply({ m_fan: { track: true } }));
+      expect(await pluginWriteQQPlaylist(args)).toBe(false);
+      request.mockImplementationOnce(async () => {
+        mocks.uin.mockReturnValue("456");
+        return reply({ m_fan: { track: false } });
+      });
+      await expect(pluginWriteQQPlaylist(args)).rejects.toThrow("账号已变更");
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it("写入期间其他客户端已收藏时核对最终状态，不重复记录", async () => {
+      request
+        .mockResolvedValueOnce(reply({ m_fan: { track: false } }))
+        .mockResolvedValueOnce(reply({ retCode: 80092 }))
+        .mockResolvedValueOnce(reply({ m_fan: { track: true } }));
+      expect(await pluginWriteQQPlaylist(args)).toBe(false);
+      expect(request).toHaveBeenCalledTimes(3);
+    });
+
+    it("写入被拒绝或状态未改变时不重试、不报成功", async () => {
+      request
+        .mockResolvedValueOnce(reply({ m_fan: { track: false } }))
+        .mockResolvedValueOnce(reply({ retCode: 1000 }))
+        .mockResolvedValueOnce(reply({ m_fan: { track: false } }))
+        .mockResolvedValueOnce(reply({ retCode: 0 }))
+        .mockResolvedValueOnce(reply({ m_fan: { track: false } }));
+      await expect(pluginWriteQQPlaylist(args)).rejects.toThrow("1000");
+      await expect(pluginWriteQQPlaylist(args)).rejects.toThrow("未确认");
+      expect(request).toHaveBeenCalledTimes(5);
+    });
+
+    it("仅有数字编号的旧队列仍可操作，不能把非零子状态当成成功", async () => {
+      const legacy = { userId: "123", songId: 12, liked: false };
+      request
+        .mockResolvedValueOnce(reply({ retCode: 0 }))
+        .mockResolvedValueOnce(
+          Response.json({ code: 0, req_0: { code: "0", subcode: 42, data: { retCode: 0 } } }),
+        );
+      expect(await pluginWriteQQPlaylist(legacy)).toBe(true);
+      await expect(pluginWriteQQPlaylist(legacy)).rejects.toThrow("0/42");
+      expect(request).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("仅能向本人自建歌单写入，目录编号从服务端获取", async () => {

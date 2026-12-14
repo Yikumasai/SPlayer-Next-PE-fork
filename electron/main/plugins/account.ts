@@ -47,7 +47,15 @@ const playlistsArgsSchema = z.strictObject({ pluginId: pluginIdSchema, source: s
 const userId = z.string().regex(/^[1-9]\d*$/);
 const songId = z.number().int().positive();
 const qqWriteSchema = z.union([
-  z.strictObject({ userId, liked: z.boolean(), songId }),
+  z.strictObject({
+    userId,
+    liked: z.boolean(),
+    songId,
+    songMid: z
+      .string()
+      .regex(/^[a-zA-Z0-9]{1,64}$/)
+      .optional(),
+  }),
   z.strictObject({
     userId,
     playlistId: z.string().regex(/^own:\d+$/),

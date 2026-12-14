@@ -213,33 +213,67 @@ const ownedPlaylists = (account: Account) =>
  * @returns 是否新增或移除了歌曲
  */
 export const writeQQPlaylist = async (args: QQPlaylistWrite): Promise<boolean> => {
-  let dirId = 201;
-  let tid = 0;
-  if ("playlistId" in args) {
-    tid = Number(args.playlistId.slice(4));
-    const account = requireAccount();
-    if (account.musicid !== args.userId) throw new Error("QQ 音乐账号已变更");
-    const owned = await ownedPlaylists(account);
-    const row = owned.v_playlist?.find(
-      (item) => Number(item.tid || item.dissid || item.id) === tid,
+  const account = requireAccount();
+  if (account.musicid !== args.userId) throw new Error("QQ 音乐账号已变更");
+  if ("liked" in args) {
+    const { songId, songMid, liked } = args;
+    /**
+     * 核对当前账号的单曲红心状态
+     * @param mid - 歌曲 MID
+     * @returns 是否已喜欢
+     */
+    const readLiked = async (mid: string): Promise<boolean> => {
+      const data = await authRpc<{ m_fan?: Record<string, boolean> }>(
+        account,
+        "music.musicasset.SongFavRead",
+        "IsSongFanByMid",
+        { v_songMid: [mid] },
+      );
+      if (getQQMusicUin() !== account.musicid) throw new Error("QQ 音乐账号已变更");
+      const value = data.m_fan?.[mid];
+      if (typeof value !== "boolean") throw new Error("QQ 音乐未返回单曲喜欢状态");
+      return value;
+    };
+    // 旧队列可能仅有数字编号，此时按写入回执判断结果
+    if (songMid && (await readLiked(songMid)) === liked) return false;
+    const method = liked ? "AddSonglist" : "DelSonglist";
+    const { retCode } = await authRpc<{ retCode?: number | string }>(
+      account,
+      "music.musicasset.PlaylistDetailWrite",
+      method,
+      { dirId: 201, v_songInfo: [{ songId, songType: 0 }] },
     );
-    dirId = Number(row?.dirId);
-    if (
-      !Number.isSafeInteger(tid) ||
-      tid <= 0 ||
-      !Number.isSafeInteger(dirId) ||
-      dirId <= 0 ||
-      dirId === 201
-    )
-      throw new Error("QQ 音乐歌单不可写");
+    if (getQQMusicUin() !== account.musicid) throw new Error("QQ 音乐账号已变更");
+    const duplicate = liked && String(retCode) === "80092";
+    if (String(retCode) !== "0" && !duplicate)
+      throw new Error(`QQ 音乐 ${method} 失败：${retCode}`);
+    if (songMid && (await readLiked(songMid)) !== liked)
+      throw new Error("QQ 音乐未确认喜欢状态的更改");
+    return !duplicate;
   }
+  const tid = Number(args.playlistId.slice(4));
+  const owned = await ownedPlaylists(account);
+  const row = owned.v_playlist?.find((item) => Number(item.tid || item.dissid || item.id) === tid);
+  const dirId = Number(row?.dirId);
+  if (
+    !Number.isSafeInteger(tid) ||
+    tid <= 0 ||
+    !Number.isSafeInteger(dirId) ||
+    dirId <= 0 ||
+    dirId === 201
+  )
+    throw new Error("QQ 音乐歌单不可写");
   if (args.userId !== getQQMusicUin()) throw new Error("QQ 音乐账号已变更");
-  const songs = "songId" in args ? [args.songId] : args.songIds;
   try {
     const data = await qmRequest<{ retCode: number }>(
       "music.musicasset.PlaylistDetailWrite",
-      "liked" in args && !args.liked ? "DelSonglist" : "AddSonglist",
-      { dirId, tid, bFmtUtf8: true, v_songInfo: songs.map((songId) => ({ songId, songType: 0 })) },
+      "AddSonglist",
+      {
+        dirId,
+        tid,
+        bFmtUtf8: true,
+        v_songInfo: args.songIds.map((songId) => ({ songId, songType: 0 })),
+      },
       { session: false, singleAttempt: true },
     );
     if (data.retCode === 80092) return false;
@@ -315,11 +349,12 @@ const authRpc = async <T>(
   });
   if (!response.ok) throw new Error(`QQ 音乐 ${method} 请求失败：HTTP ${response.status}`);
   const body = (await response.json()) as {
-    code?: number;
-    req_0?: { code?: number; subcode?: number; data?: T };
+    code?: number | string;
+    req_0?: { code?: number | string; subcode?: number | string; data?: T };
   };
-  const code = body.req_0?.code || body.req_0?.subcode || 0;
-  if (body.code !== 0 || code !== 0 || body.req_0?.data == null)
+  const { code: inner = 0, subcode = 0 } = body.req_0 ?? {};
+  const code = String(inner) === "0" ? subcode : inner;
+  if (String(body.code) !== "0" || String(code) !== "0" || body.req_0?.data == null)
     throw new Error(`QQ 音乐 ${method} 失败：${body.code}/${code}`);
   return body.req_0.data;
 };
