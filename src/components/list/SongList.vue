@@ -567,7 +567,11 @@ defineExpose({
                 <span>{{ t("songList.batch.download") }}</span>
               </SButton>
               <SButton
-                v-if="source !== 'plugin'"
+                v-if="
+                  source !== 'plugin' ||
+                  (batch.selectedItems.value.length &&
+                    batch.selectedItems.value.every(fav.qqSongId))
+                "
                 variant="ghost"
                 size="small"
                 :disabled="batch.selectedCount.value === 0"
@@ -919,7 +923,7 @@ defineExpose({
               </div>
               <!-- 收藏 -->
               <div
-                v-if="!batch.active.value && item.source !== 'plugin'"
+                v-if="!batch.active.value && (item.source !== 'plugin' || fav.qqSongId(item))"
                 class="shrink-0 flex items-center justify-center"
                 :class="isPortrait ? 'w-9' : 'w-12'"
                 @click.stop

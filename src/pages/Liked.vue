@@ -94,7 +94,12 @@ const loadPluginLiked = (force = false): void => {
   });
 };
 
-watch(activeAccount, () => loadPluginLiked(), { immediate: true });
+watch(activeAccount, (account) => loadPluginLiked(account?.builtinPlatform === "qqmusic"), {
+  immediate: true,
+});
+onActivated(() => {
+  if (activeAccount.value?.builtinPlatform === "qqmusic") loadPluginLiked(true);
+});
 
 const searchQuery = ref("");
 

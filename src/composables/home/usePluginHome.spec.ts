@@ -10,6 +10,7 @@ const plugins = {
   accountProfile: vi.fn(),
   accountLogout: vi.fn(),
   libraryLiked: vi.fn(),
+  writeQQPlaylist: vi.fn(),
 };
 const pluginId = "splayer-builtin-qqmusic";
 const qq = {
@@ -59,13 +60,10 @@ it("切回默认平台后丢弃慢请求", async () => {
   expect(home.loading.value).toBe(false);
 });
 
-it("内置账号只显示一次，晚到的资料与喜欢列表不会恢复已退出账号", async () => {
+/** 配置仅启用内置 QQ 音乐的插件列表 */
+const setupQQ = () => {
   const store = usePluginsStore();
   store.loaded = true;
-  const original = Promise.withResolvers<unknown>();
-  plugins.accountProfile
-    .mockReturnValueOnce(original.promise)
-    .mockResolvedValueOnce({ userId: "2", nickname: "新账号" });
   store.list = [
     {
       manifest: {
@@ -90,7 +88,47 @@ it("内置账号只显示一次，晚到的资料与喜欢列表不会恢复已�
       },
     },
   ];
-  const account = usePluginAccountStore();
+  return usePluginAccountStore();
+};
+
+it("外部喜欢在刷新后出现，过期刷新不会恢复已取消的红心，写入失败不改变列表", async () => {
+  plugins.accountProfile.mockResolvedValue({ userId: "2" });
+  const account = setupQQ();
+  await account.refreshProfile(pluginId);
+  const track = {
+    id: "plugin:qq:mid",
+    source: "plugin",
+    title: "歌曲",
+    artists: [],
+    duration: 1000,
+    plugin: { pluginId, source: "qqmusic", musicInfo: { id: "mid", name: "歌曲", songId: "12" } },
+  } as const;
+  const page = { items: [track], total: 1, hasMore: false };
+  const late = Promise.withResolvers<unknown>();
+  plugins.libraryLiked
+    .mockResolvedValueOnce({ items: [], total: 0, hasMore: false })
+    .mockResolvedValueOnce(page)
+    .mockReturnValueOnce(late.promise);
+  await account.ensureLiked(pluginId);
+  await account.ensureLiked(pluginId, true, true);
+  expect(account.qqLikedIds.has(12)).toBe(true);
+  const refresh = account.ensureLiked(pluginId, true);
+  const current = account.likedTracks[pluginId][0];
+  plugins.writeQQPlaylist.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("失败"));
+  await account.toggleQQLike(current);
+  expect(plugins.writeQQPlaylist).toHaveBeenCalledWith({ userId: "2", songId: 12, liked: false });
+  late.resolve(page);
+  await refresh;
+  await expect(account.toggleQQLike(current)).rejects.toThrow();
+  expect(account.likedTracks[pluginId]).toEqual([]);
+});
+
+it("内置账号只显示一次，晚到的资料与喜欢列表不会恢复已退出账号", async () => {
+  const original = Promise.withResolvers<unknown>();
+  plugins.accountProfile
+    .mockReturnValueOnce(original.promise)
+    .mockResolvedValueOnce({ userId: "2", nickname: "新账号" });
+  const account = setupQQ();
   expect(account.accounts).toHaveLength(1);
   expect(account.scriptAccounts).toHaveLength(0);
   expect(account.checkingProfiles.has(pluginId)).toBe(true);

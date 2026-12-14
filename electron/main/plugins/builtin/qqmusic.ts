@@ -6,6 +6,7 @@ import type {
   LibraryPageReq,
   LibraryPlaylistRes,
   PluginPlaylistInfo,
+  QQPlaylistWrite,
   MusicSearchCandidate,
   DiscoverHomeSection,
 } from "@shared/types/plugin";
@@ -175,6 +176,58 @@ const personalSongs = async (): Promise<DiscoverHomeSection[]> => {
 };
 
 /**
+ * 获取当前账号的自建歌单及写入所需的目录编号
+ * @param uin - QQ 音乐账号
+ * @returns 自建歌单
+ */
+const ownedPlaylists = (uin: string) =>
+  qmRequest<{ v_playlist: PlaylistRow[] }>(
+    "music.musicasset.PlaylistBaseRead",
+    "GetPlaylistByUin",
+    { uin },
+  );
+
+/**
+ * 修改红心或向自建歌单加歌，写入前重新确认歌单归属
+ * @param args - 账号和曲库操作
+ * @returns 是否新增或移除了歌曲
+ */
+export const writeQQPlaylist = async (args: QQPlaylistWrite): Promise<boolean> => {
+  let dirId = 201;
+  let tid = 0;
+  if ("playlistId" in args) {
+    tid = Number(args.playlistId.slice(4));
+    const owned = await ownedPlaylists(args.userId);
+    const row = owned.v_playlist.find((item) => Number(item.tid || item.dissid || item.id) === tid);
+    dirId = Number(row?.dirId);
+    if (
+      !Number.isSafeInteger(tid) ||
+      tid <= 0 ||
+      !Number.isSafeInteger(dirId) ||
+      dirId <= 0 ||
+      dirId === 201
+    )
+      throw new Error("QQ 音乐歌单不可写");
+  }
+  if (args.userId !== getQQMusicUin()) throw new Error("QQ 音乐账号已变更");
+  const songs = "songId" in args ? [args.songId] : args.songIds;
+  try {
+    const data = await qmRequest<{ retCode: number }>(
+      "music.musicasset.PlaylistDetailWrite",
+      "liked" in args && !args.liked ? "DelSonglist" : "AddSonglist",
+      { dirId, tid, bFmtUtf8: true, v_songInfo: songs.map((songId) => ({ songId, songType: 0 })) },
+      { session: false, singleAttempt: true },
+    );
+    if (data.retCode === 80092) return false;
+    if (data.retCode !== 0) throw new Error("QQ 音乐歌单更新失败");
+    return true;
+  } catch (err) {
+    if (err instanceof Error && "code" in err && err.code === 80092) return false;
+    throw err;
+  }
+};
+
+/**
  * 获取账号的自建与收藏歌单，收藏接口使用加密账号标识
  * @returns 与公开歌单区分的自建歌单和收藏歌单
  */
@@ -182,11 +235,7 @@ const libraryPlaylists = async () => {
   const uin = getQQMusicUin();
   if (uin === "0") return { list: [] };
   const euin = getQQMusicCookies().euin;
-  const owned = qmRequest<{ v_playlist: PlaylistRow[] }>(
-    "music.musicasset.PlaylistBaseRead",
-    "GetPlaylistByUin",
-    { uin },
-  );
+  const owned = ownedPlaylists(uin);
   /** 按实际返回条数推进收藏歌单偏移量 */
   const saved = async () => {
     const rows: PlaylistRow[] = [];

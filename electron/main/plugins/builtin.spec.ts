@@ -60,6 +60,7 @@ import {
   pluginLibraryLiked,
   pluginLibraryPlaylist,
   pluginLibraryPlaylists,
+  pluginWriteQQPlaylist,
 } from "./account";
 
 const qq = { pluginId: "splayer-builtin-qqmusic", source: "qqmusic" };
@@ -229,6 +230,38 @@ describe("QQ 音乐", () => {
       expect.any(String),
       "uniform_get_Dissinfo",
       expect.objectContaining({ disstid: 9, enc_host_uin: "" }),
+    );
+  });
+
+  it("红心只写目录 201 的单曲，拒绝失效账号和空歌曲编号", async () => {
+    const args = { userId: "123", songId: 12, liked: false };
+    await expect(pluginWriteQQPlaylist({ ...args, songId: 0 })).rejects.toThrow();
+    await expect(pluginWriteQQPlaylist({ ...args, userId: "456" })).rejects.toThrow();
+    expect(mocks.qm).not.toHaveBeenCalled();
+    mocks.qm.mockResolvedValueOnce({ retCode: 0 }).mockResolvedValueOnce({ retCode: 1000 });
+    expect(await pluginWriteQQPlaylist(args)).toBe(true);
+    expect(mocks.qm).toHaveBeenCalledWith(
+      "music.musicasset.PlaylistDetailWrite",
+      "DelSonglist",
+      expect.objectContaining({ dirId: 201, v_songInfo: [{ songId: 12, songType: 0 }] }),
+      expect.objectContaining({ singleAttempt: true }),
+    );
+    await expect(pluginWriteQQPlaylist({ ...args, liked: true })).rejects.toThrow();
+  });
+
+  it("仅能向本人自建歌单写入，目录编号从服务端获取", async () => {
+    const args = { userId: "123", playlistId: "own:42", songIds: [12] };
+    mocks.qm
+      .mockResolvedValueOnce({ v_playlist: [] })
+      .mockResolvedValueOnce({ v_playlist: [{ tid: 42, dirId: 9 }] })
+      .mockResolvedValueOnce({ retCode: 0 });
+    await expect(pluginWriteQQPlaylist(args)).rejects.toThrow();
+    expect(await pluginWriteQQPlaylist(args)).toBe(true);
+    expect(mocks.qm).toHaveBeenLastCalledWith(
+      "music.musicasset.PlaylistDetailWrite",
+      "AddSonglist",
+      expect.objectContaining({ dirId: 9, tid: 42 }),
+      expect.any(Object),
     );
   });
 

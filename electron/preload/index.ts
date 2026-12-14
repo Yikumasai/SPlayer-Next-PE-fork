@@ -556,6 +556,7 @@ const api = {
     accountProfile: (pluginId) => ipcRenderer.invoke("plugin:accountProfile", pluginId),
     accountLogout: (pluginId) => ipcRenderer.invoke("plugin:accountLogout", pluginId),
     libraryLiked: (args) => ipcRenderer.invoke("plugin:libraryLiked", args),
+    writeQQPlaylist: (args) => ipcRenderer.invoke("plugin:writeQQPlaylist", args),
     libraryPlaylists: (args) => ipcRenderer.invoke("plugin:libraryPlaylists", args),
     libraryPlaylist: (args) => ipcRenderer.invoke("plugin:libraryPlaylist", args),
     discoverHome: (args) => ipcRenderer.invoke("plugin:discoverHome", args),

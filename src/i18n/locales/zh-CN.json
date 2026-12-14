@@ -2675,6 +2675,7 @@
       "importToLocal": "导入到本地歌单"
     },
     "onlinePlaylist": "在线歌单",
+    "noCreatedPlaylist": "暂无自建歌单，请先在 QQ 音乐中创建歌单",
     "playlistNamePlaceholder": "输入歌单名称",
     "create": "新建{type}",
     "name": "{type}名称",

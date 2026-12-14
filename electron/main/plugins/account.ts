@@ -23,7 +23,9 @@ import type {
   PluginLibraryPlaylistsArgs,
   PluginPlaylistInfo,
   PluginSearchResult,
+  QQPlaylistWrite,
 } from "@shared/types/plugin";
+import { writeQQPlaylist } from "./builtin/qqmusic";
 import { ACTION_TIMEOUTS, PluginErrorCodes } from "@shared/defaults/plugin-api";
 import { isPlayablePluginSource } from "@shared/utils/pluginSource";
 import { pluginRegistry, type PluginRuntime } from "./registry";
@@ -42,6 +44,16 @@ const likedArgsSchema = z.strictObject({
   ...pageSchema,
 });
 const playlistsArgsSchema = z.strictObject({ pluginId: pluginIdSchema, source: sourceSchema });
+const userId = z.string().regex(/^[1-9]\d*$/);
+const songId = z.number().int().positive();
+const qqWriteSchema = z.union([
+  z.strictObject({ userId, liked: z.boolean(), songId }),
+  z.strictObject({
+    userId,
+    playlistId: z.string().regex(/^own:\d+$/),
+    songIds: z.array(songId).min(1).max(100),
+  }),
+]);
 const playlistArgsSchema = z.strictObject({
   pluginId: pluginIdSchema,
   source: sourceSchema,
@@ -242,6 +254,17 @@ export const pluginAccountProfile = async (
 export const pluginAccountLogout = async (pluginId: string): Promise<void> => {
   const rt = accountRuntime(pluginId);
   await callAction(rt, "accountLogout", {}, ACTION_TIMEOUTS.accountLogout);
+};
+
+/**
+ * 校验内置平台权限和曲库写入参数
+ * @param args - 当前账号及目标歌曲和歌单
+ * @returns 是否实际修改了歌单
+ */
+export const pluginWriteQQPlaylist = async (args: QQPlaylistWrite): Promise<boolean> => {
+  const rt = accountRuntime("splayer-builtin-qqmusic");
+  if (rt.builtin?.platform !== "qqmusic") throw new Error("QQ 音乐插件不可用");
+  return writeQQPlaylist(qqWriteSchema.parse(args));
 };
 
 /**

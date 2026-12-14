@@ -425,6 +425,11 @@ export interface PluginAccountProfile {
   isVip?: boolean;
 }
 
+/** 内置 QQ 音乐曲库写入，取消喜欢只允许操作单曲 */
+export type QQPlaylistWrite = { userId: string } & (
+  { liked: boolean; songId: number } | { playlistId: string; songIds: number[] }
+);
+
 /** libraryLiked：分页读取账号喜欢的歌曲 */
 export interface LibraryPageReq {
   source: string;
@@ -838,6 +843,8 @@ export interface PluginsApi {
   accountLogout: (pluginId: string) => Promise<void>;
   /** 分页读取插件账号喜欢的歌曲 */
   libraryLiked: (args: PluginLibraryPageArgs) => Promise<PluginSearchResult>;
+  /** 仅内置 QQ 音乐可写入当前账号的红心或自建歌单 */
+  writeQQPlaylist: (args: QQPlaylistWrite) => Promise<boolean>;
   /** 读取插件账号的歌单 */
   libraryPlaylists: (args: PluginLibraryPlaylistsArgs) => Promise<PluginPlaylistInfo[]>;
   /** 分页读取插件歌单的歌曲 */

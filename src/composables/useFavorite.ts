@@ -5,6 +5,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
 import { useStreamingStore } from "@/stores/streaming";
+import { QQ_PLUGIN_ID, qqSongId, usePluginAccountStore } from "@/stores/pluginAccount";
 
 /**
  * 记一次收藏变更
@@ -24,6 +25,7 @@ export const useFavorite = () => {
   const user = useUserStore();
   const settings = useSettingsStore();
   const streaming = useStreamingStore();
+  const accounts = usePluginAccountStore();
   const t = (key: string): string => i18n.global.t(key);
 
   /**
@@ -48,6 +50,8 @@ export const useFavorite = () => {
     if (track.source === "local") return library.isLiked(track.id);
     if (track.source === "netease") return user.isLiked(track.id);
     if (track.source === "streaming") return streaming.isFavorite(track);
+    const id = qqSongId(track);
+    if (id) return accounts.qqLikedIds.has(id);
     return false;
   };
 
@@ -60,6 +64,11 @@ export const useFavorite = () => {
     if (!track) return false;
     if (track.source === "local") return true;
     if (track.source === "netease") return user.isLoggedIn;
+    if (qqSongId(track))
+      return (
+        !!accounts.profiles[QQ_PLUGIN_ID] &&
+        (!!accounts.likedTracks[QQ_PLUGIN_ID] || !accounts.likedLoading[QQ_PLUGIN_ID])
+      );
     if (track.source === "streaming")
       return Boolean(
         track.serverId &&
@@ -76,9 +85,16 @@ export const useFavorite = () => {
    */
   const toggle = async (track: Track | null | undefined): Promise<void> => {
     if (!track) return;
-    if (track.source === "streaming") {
+    if (track.source === "streaming" || qqSongId(track)) {
+      if (track.source !== "streaming" && !accounts.profiles[QQ_PLUGIN_ID]) {
+        toast.warning(t("liked.toast.needLogin"));
+        return;
+      }
       try {
-        const favorite = await streaming.toggleFavorite(track);
+        const favorite =
+          track.source === "streaming"
+            ? await streaming.toggleFavorite(track)
+            : await accounts.toggleQQLike(track);
         if (favorite === null) return;
         recordFavoriteChange(track, favorite);
         syncLastfmLove(track, favorite);
@@ -115,5 +131,5 @@ export const useFavorite = () => {
     toast.warning(t("liked.toast.unsupported"));
   };
 
-  return { isLiked, isSupported, toggle };
+  return { isLiked, isSupported, toggle, qqSongId };
 };

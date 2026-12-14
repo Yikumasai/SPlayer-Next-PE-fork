@@ -2675,6 +2675,7 @@
       "importToLocal": "Import to Local Playlist"
     },
     "onlinePlaylist": "Online Playlists",
+    "noCreatedPlaylist": "No playlists yet. Create one in QQ Music first.",
     "playlistNamePlaceholder": "Enter a playlist name",
     "create": "New {type}",
     "name": "{type} Name",

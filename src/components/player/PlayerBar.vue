@@ -109,7 +109,7 @@ const {
           <template #title-trailing>
             <div class="flex items-center shrink-0">
               <SButton
-                v-if="media.track?.source !== 'plugin'"
+                v-if="media.track?.source !== 'plugin' || fav.qqSongId(media.track)"
                 class="-my-1"
                 type="primary"
                 variant="text"
@@ -125,6 +125,19 @@ const {
                     <template #off><IconMaterialSymbolsFavoriteOutlineRounded /></template>
                   </SIconSwap>
                 </template>
+              </SButton>
+              <SButton
+                v-if="media.track && fav.qqSongId(media.track)"
+                class="-my-1"
+                type="primary"
+                variant="text"
+                circle
+                :size="24"
+                :icon-size="16"
+                :title="$t('collection.addTo', { type: $t('collection.playlist') })"
+                @click="openPicker([media.track])"
+              >
+                <template #icon><IconSpAmStar /></template>
               </SButton>
               <SDropdownMenu
                 v-if="media.track"
@@ -200,7 +213,7 @@ const {
         <template #title-trailing>
           <div class="flex items-center shrink-0">
             <SButton
-              v-if="media.track?.source !== 'plugin'"
+              v-if="media.track?.source !== 'plugin' || fav.qqSongId(media.track)"
               class="-my-1"
               type="primary"
               variant="text"
@@ -216,6 +229,19 @@ const {
                   <template #off><IconMaterialSymbolsFavoriteOutlineRounded /></template>
                 </SIconSwap>
               </template>
+            </SButton>
+            <SButton
+              v-if="media.track && fav.qqSongId(media.track)"
+              class="-my-1"
+              type="primary"
+              variant="text"
+              circle
+              :size="28"
+              :icon-size="18"
+              :title="$t('collection.addTo', { type: $t('collection.playlist') })"
+              @click="openPicker([media.track])"
+            >
+              <template #icon><IconSpAmStar /></template>
             </SButton>
             <SDropdownMenu
               v-if="media.track"

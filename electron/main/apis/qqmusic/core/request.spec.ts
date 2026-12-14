@@ -56,6 +56,14 @@ describe("QQ 搜索签名请求", () => {
     expect(init.headers.Cookie).toBe("tmeLoginType=-1;");
   });
 
+  it("曲库写入被拒绝时不自动刷新账号或重放请求", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ code: 0, request: { code: 1000 } }));
+    await expect(
+      qmRequest("test.module", "AddSonglist", {}, { session: false, singleAttempt: true }),
+    ).rejects.toMatchObject({ code: 1000 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("旧账号的刷新请求不能覆盖期间切换的新会话", async () => {
     const pending = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(pending.promise);

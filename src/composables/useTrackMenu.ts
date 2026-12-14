@@ -6,6 +6,7 @@ import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import * as player from "@/core/player";
 import { useSettingsStore } from "@/stores/settings";
 import { usePluginsStore } from "@/stores/plugins";
+import { qqSongId } from "@/stores/pluginAccount";
 import { useStatusStore } from "@/stores/status";
 import { useDownloadStore } from "@/stores/download";
 import { useAlbumCoversStore } from "@/stores/albumCovers";
@@ -228,7 +229,11 @@ export const useTrackMenu = (
     const showCloudRemove = isCloudView && track.value?.cloud === true;
     // 本地歌单支持本地、网易云（含云盘/灰色/未购数字专辑）、QQ音乐与酷狗全平台曲目加入
     const canAddToPlaylist =
-      source === "local" || source === "netease" || source === "qqmusic" || source === "kugou";
+      source === "local" ||
+      source === "netease" ||
+      source === "qqmusic" ||
+      source === "kugou" ||
+      !!qqSongId(track.value);
     const isOnline = !!getTrackShareUrl(track.value);
     const isAlbumLinkable =
       source !== "plugin" &&

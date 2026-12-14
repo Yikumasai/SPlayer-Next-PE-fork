@@ -76,6 +76,8 @@ interface FcgResponse {
 }
 
 export interface QMRequestOptions {
+  /** 写操作不可在账号切换或响应丢失后重放 */
+  singleAttempt?: boolean;
   /** 是否在请求前初始化客户端会话 */
   session?: boolean;
   /** 追加到 comm 的字段（如 tmeLoginType） */
@@ -176,10 +178,10 @@ const ensureSession = (): Promise<void> => {
 
 /**
  * 发送一次 QM fcg 请求
- * @param module 业务 module（如 music.search.SearchCgiService）
- * @param method 业务 method（如 DoSearchForQQMusicMobile）
- * @param param  业务 param
- * @param options 请求选项
+ * @param module - 业务模块
+ * @param method - 业务方法
+ * @param param - 请求参数
+ * @param options - 请求选项
  * @returns request.data 的业务数据段
  */
 export const qmRequest = async <T = unknown>(
@@ -232,7 +234,7 @@ export const qmRequest = async <T = unknown>(
         getQQMusicUin() !== "0" &&
         outerCode === 0 &&
         (innerCode === 1000 || innerCode === 2001);
-      if (isAuthError && options.autoRefresh !== false && !triedRefresh) {
+      if (isAuthError && !options.singleAttempt && options.autoRefresh !== false && !triedRefresh) {
         triedRefresh = true;
         coreLog.warn(
           `[qm-request] 接口被拒绝 (outer=${outerCode} inner=${innerCode})，尝试自动刷新凭据...`,
@@ -248,11 +250,13 @@ export const qmRequest = async <T = unknown>(
       }
 
       if (outerCode !== 0 || innerCode !== 0) {
-        throw new Error(`QM API 错误: outer=${outerCode} inner=${innerCode}`);
+        throw Object.assign(new Error(`QM API 错误: outer=${outerCode} inner=${innerCode}`), {
+          code: outerCode || innerCode,
+        });
       }
       return data.request?.data as T;
     } catch (err) {
-      if (options.signal?.aborted) throw err;
+      if (options.singleAttempt || options.signal?.aborted) throw err;
       lastErr = err;
       if (attempt < MAX_RETRY) await delay(RETRY_BACKOFF);
     }

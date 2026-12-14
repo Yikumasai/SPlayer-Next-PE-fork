@@ -71,7 +71,7 @@ const pluginLikedReady = computed(() => {
   if (!account || !pluginAccountKey.value || !account.supportsLiked) return true;
   return (
     pluginLikedSettled.value === pluginAccountKey.value &&
-    !pluginAccount.likedLoading[account.pluginId]
+    (!!pluginAccount.likedTracks[account.pluginId] || !pluginAccount.likedLoading[account.pluginId])
   );
 });
 

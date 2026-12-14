@@ -22,6 +22,7 @@ import {
   pluginLibraryLiked,
   pluginLibraryPlaylist,
   pluginLibraryPlaylists,
+  pluginWriteQQPlaylist,
 } from "@main/plugins/account";
 import { fetchScript, fetchMarket } from "@main/plugins/net";
 import { broadcast } from "@main/utils/broadcast";
@@ -168,6 +169,7 @@ export const registerPluginIpc = (): void => {
     pluginAccountLogout(pluginId),
   );
   ipcMain.handle("plugin:libraryLiked", (_event, args) => pluginLibraryLiked(args));
+  ipcMain.handle("plugin:writeQQPlaylist", (_event, args) => pluginWriteQQPlaylist(args));
   ipcMain.handle("plugin:libraryPlaylists", (_event, args) => pluginLibraryPlaylists(args));
   ipcMain.handle("plugin:libraryPlaylist", (_event, args) => pluginLibraryPlaylist(args));
   ipcMain.handle("plugin:discoverHome", (_event, args) => pluginDiscoverHome(args));
