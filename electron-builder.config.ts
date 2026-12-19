@@ -197,7 +197,15 @@ const config: Configuration = {
     artifactName: LINUX_ARTIFACT_NAME,
     maintainer: "macOS-Terminal",
     category: "Audio;Music;AudioVideo;",
-    target: ["AppImage", "deb", "rpm", "tar.gz", "pacman"],
+    extraResources: [
+      {
+        from: "resources/lyric-fonts",
+        to: "lyric-fonts",
+        filter: ["msyh.ttf", "msyh.ttc", "msyhbd.ttf", "msyhbd.ttc"],
+      },
+    ],
+    // pacman 由 scripts/package-linux.ts 单独打包，避免精简共享目录里的 Electron
+    target: ["AppImage", "deb", "rpm", "tar.gz"],
     syncDesktopName: true,
     desktop: {
       entry: LINUX_DESKTOP_ENTRY,

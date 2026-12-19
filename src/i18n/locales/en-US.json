@@ -2009,6 +2009,7 @@
       "description": "Hide the Spatial Scene shortcut button in the player bar"
     },
     "fontConfig": {
+      "bundledYaHei": "Microsoft YaHei (bundled)",
       "label": "Font Settings",
       "description": "Configure fonts for the app, lyrics, and external lyric windows",
       "title": "Font Settings",

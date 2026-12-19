@@ -1,6 +1,7 @@
 import { applyLyricLanguages, type LyricLanguage, type LyricLine } from "lyric-kit";
 import type { Track } from "@shared/types/player";
 import { hexToRgb } from "@/utils/color";
+import { lyricFontFamily, lyricFontOverride } from "./bundledFont";
 
 /** 海报中的一段文本（原文及其翻译、音译） */
 export interface LyricPosterTextLine {
@@ -217,7 +218,8 @@ const drawCovered = (
 export const createLyricPoster = async (options: LyricPosterOptions): Promise<Blob> => {
   const { track, lines, fallbackColor, fonts = {} } = options;
   const globalFont = `${fonts.global ? `${fonts.global}, ` : ""}${FONT_STACK}`;
-  const lyricFont = `${fonts.lyric ? `${fonts.lyric}, ` : ""}${globalFont}`;
+  const family = lyricFontFamily(fonts.lyric, fonts.global);
+  const lyricFont = family ? `${family}, ${globalFont}` : globalFont;
 
   /**
    * 获取文本语言，缺少播放器语言信息时按歌词识别规则推断
@@ -251,7 +253,7 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
    */
   const fontForText = (text: string, style: string, language?: LyricLanguage): string => {
     const resolvedLanguage = languageForText(text, language);
-    const family = resolvedLanguage
+    const selected = resolvedLanguage
       ? {
           "zh-CN": fonts.chinese,
           ja: fonts.japanese,
@@ -259,7 +261,8 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
           "und-Latn": fonts.latin,
         }[resolvedLanguage]
       : undefined;
-    return `${style} ${family ? `${family}, ` : ""}${lyricFont}`;
+    const override = lyricFontOverride(selected);
+    return `${style} ${override ? `${override}, ` : ""}${lyricFont}`;
   };
   /**
    * 展开一组歌词的文本规格，主行始终保留，翻译和音译仅在有内容时生效

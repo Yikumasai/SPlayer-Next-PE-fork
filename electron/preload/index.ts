@@ -1,4 +1,6 @@
 import os from "os";
+import { fileURLToPath } from "node:url";
+import { getLyricFonts } from "./lyricFonts";
 import type { LyricFormat } from "lyric-kit";
 import type { JocControls } from "@shared/types/joc";
 import type { PlayerEvent } from "@shared/types/player";
@@ -286,6 +288,7 @@ const api = {
   system: {
     installType: getInstallType(),
     platform: process.platform,
+    lyricFonts: getLyricFonts(fileURLToPath(new URL("../../", import.meta.url)), location.protocol),
     osInfo: {
       type: os.type(),
       arch: os.arch(),

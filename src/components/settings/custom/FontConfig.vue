@@ -2,6 +2,7 @@
 import type { StyleValue } from "vue";
 import { useSettingsStore } from "@/stores/settings";
 import { useSystemFonts } from "@/composables/useSystemFonts";
+import { hasBundledYaHei, LYRIC_YAHEI } from "@/utils/lyric/bundledFont";
 import IconLucideRotateCcw from "~icons/lucide/rotate-ccw";
 
 defineOptions({ inheritAttrs: false });
@@ -87,11 +88,15 @@ const groupedTargets = computed<Array<{ group: FontGroup; items: FontTarget[] }>
       "lyricKorean",
       "lyricLatin",
     ];
+    const useBundled =
+      hasBundledYaHei &&
+      ((key === "lyric" && !draft.global) || key === "desktopLyric" || key === "dynamicIsland");
     return {
       key,
       label: t("settings.fontConfig.fieldLabel", { name }),
-      defaultLabel:
-        key === "lyric"
+      defaultLabel: useBundled
+        ? t("settings.fontConfig.bundledYaHei")
+        : key === "lyric"
           ? t("settings.fontConfig.useGlobal")
           : followLyricKeys.includes(key)
             ? t("settings.fontConfig.useLyric")
@@ -114,6 +119,18 @@ const modeOptions = computed<FontOption[]>(() => [
 const fontOptions = computed<FontOption[]>(() =>
   fonts.value.map((font) => ({ value: font, label: font, style: { fontFamily: `"${font}"` } })),
 );
+
+const lyricFontOptions = computed<FontOption[]>(() => {
+  if (!hasBundledYaHei) return fontOptions.value;
+  return [
+    {
+      value: LYRIC_YAHEI,
+      label: t("settings.fontConfig.bundledYaHei"),
+      style: { fontFamily: `"${LYRIC_YAHEI}"` },
+    },
+    ...fontOptions.value,
+  ];
+});
 
 /** 字符串 → 数组 */
 const parseFontChain = (value: string): string[] => {
@@ -243,7 +260,7 @@ const handleSave = async (): Promise<void> => {
             v-if="mode === 'select'"
             class="w-full"
             :model-value="parseFontChain(draft[target.key])"
-            :options="fontOptions"
+            :options="target.key === 'global' ? fontOptions : lyricFontOptions"
             :disabled="loadingFonts"
             :placeholder="loadingFonts ? t('settings.fontConfig.loading') : target.defaultLabel"
             multiple
