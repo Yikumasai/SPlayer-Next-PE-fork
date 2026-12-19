@@ -108,6 +108,8 @@ export interface StatsApi {
   recordPlay: (event: PlayEventInput) => void;
   /** 记录一次收藏变更 */
   recordFavorite: (event: FavoriteEventInput) => void;
+  /** 订阅退出前的结算请求，回调须同步写完播放记录 */
+  onFlush: (callback: () => void) => () => void;
   /** 取播放统计汇总 */
   getStatsSummary: () => Promise<PlayStatsSummary>;
   /** 取最常播放的曲目（按次数倒序） */

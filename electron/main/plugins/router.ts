@@ -32,7 +32,14 @@ import { registerEncryptedAudio } from "@main/services/pluginAudio";
 let reqSeq = 0;
 const nextRequestId = (): string => `r${Date.now().toString(36)}-${++reqSeq}`;
 
-/** 在某个插件上调用一个动作，返回结果 */
+/**
+ * 在插件当前会话内调度动作，统一处理超时和停用
+ * @param rt - 插件运行时
+ * @param action - 动作名称
+ * @param params - 动作参数
+ * @param timeoutMs - 超时毫秒数
+ * @returns 动作结果
+ */
 const callOn = <T>(
   rt: PluginRuntime,
   action: PluginAction,
@@ -40,7 +47,7 @@ const callOn = <T>(
   timeoutMs: number,
 ): Promise<T> => {
   const id = rt.manifest.id;
-  if (!pluginHost.isReady(id)) {
+  if (!rt.enabled || rt.status.state !== "ready" || (!rt.builtin && !pluginHost.isReady(id))) {
     return Promise.reject(
       Object.assign(new Error(`plugin ${id} not ready`), {
         code: PluginErrorCodes.NOT_READY,
@@ -51,7 +58,7 @@ const callOn = <T>(
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       rt.pending.delete(requestId);
-      pluginHost.sendCancel(id, requestId);
+      if (!rt.builtin) pluginHost.sendCancel(id, requestId);
       reject(
         Object.assign(new Error(`plugin ${id} request timeout`), {
           code: PluginErrorCodes.REQUEST_TIMEOUT,
@@ -63,7 +70,34 @@ const callOn = <T>(
       reject,
       timer,
     });
-    pluginHost.sendCall(id, requestId, action, params);
+    if (!rt.builtin) {
+      pluginHost.sendCall(id, requestId, action, params);
+      return;
+    }
+    const { handlers, platform } = rt.builtin;
+    const handler = handlers[action];
+    void (async () => {
+      const grants = pluginRegistry.getGrantedPermissions(id);
+      if (!grants.includes("network") || !grants.includes("ui")) {
+        throw Object.assign(new Error("平台插件权限已关闭"), {
+          code: PluginErrorCodes.PERMISSION_DENIED,
+        });
+      }
+      if (
+        !handler ||
+        (params && typeof params === "object" && "source" in params && params.source !== platform)
+      ) {
+        throw Object.assign(new Error("平台插件不支持该动作或来源"), {
+          code: PluginErrorCodes.ACTION_UNSUPPORTED,
+        });
+      }
+      return handler(params as never);
+    })()
+      .then((value) => resolve(value as T), reject)
+      .finally(() => {
+        clearTimeout(timer);
+        rt.pending.delete(requestId);
+      });
   });
 };
 
@@ -151,6 +185,21 @@ export const invokeMenu = async (args: PluginInvokeMenuArgs): Promise<MenuClickR
   }
   return result;
 };
+
+/**
+ * 在已就绪的插件上调用任意动作
+ * @param rt - 插件运行时
+ * @param action - 动作名
+ * @param params - 动作入参
+ * @param timeoutMs - 超时毫秒数
+ * @returns 插件处理器的返回值
+ */
+export const callAction = <T = unknown>(
+  rt: PluginRuntime,
+  action: PluginAction,
+  params: unknown,
+  timeoutMs: number,
+): Promise<T> => callOn<T>(rt, action, params, timeoutMs);
 
 /** 在某插件上搜某源候选（host 元数据匹配用） */
 export const callMusicSearch = (rt: PluginRuntime, req: MusicSearchReq): Promise<MusicSearchRes> =>

@@ -90,6 +90,8 @@ export const useStatusStore = defineStore(
     const myPlaylistSource = ref<ContentScope>("local");
     /** 「我喜欢的音乐」页当前 tab */
     const likedPageTab = ref<ContentScope>("local");
+    /** 首页当前平台：netease 或 plugin:插件标识:来源 */
+    const homePlatform = ref("netease");
     /** 设置弹窗上次手动选择的大分类 */
     const settingsCategory = ref("");
     /** 各列表作用域的排序偏好，仅保存非默认项 */
@@ -180,6 +182,7 @@ export const useStatusStore = defineStore(
       searchPlatform,
       myPlaylistSource,
       likedPageTab,
+      homePlatform,
       settingsCategory,
       sortPreferences,
       getSortPreference,
@@ -204,6 +207,7 @@ export const useStatusStore = defineStore(
         "searchPlatform",
         "myPlaylistSource",
         "likedPageTab",
+        "homePlatform",
         "settingsCategory",
         "sortPreferences",
       ],

@@ -388,6 +388,14 @@
       "fm": {
         "title": "私人 FM",
         "desc": "为你不停推荐"
+      },
+      "pluginLiked": {
+        "title": "我喜欢的音乐",
+        "desc": "{name} 账号的喜欢列表"
+      },
+      "pluginPlaylists": {
+        "title": "我的歌单",
+        "desc": "{name} 账号的歌单"
       }
     },
     "continue": {
@@ -435,7 +443,19 @@
         "tag": "我的最爱",
         "title": "听听你喜欢的音乐吧~",
         "subtitle": "你收藏的全部音乐 · {count} 首"
+      },
+      "picks": {
+        "title": "从「{song}」听起",
+        "subtitle": "{name} 推荐 · {count} 首"
       }
+    },
+    "platform": {
+      "netease": "NCM"
+    },
+    "plugin": {
+      "empty": "{name} 暂无首页内容",
+      "failed": "{name} 首页加载失败：{error}",
+      "retry": "重试"
     }
   },
   "login": {
@@ -2082,7 +2102,7 @@
     },
     "platformLogin": {
       "title": "登录 {name} 账号",
-      "desc": "登录后可获取对应平台播放地址",
+      "desc": "登录后可查看平台推荐、喜欢的歌曲和歌单",
       "loginWeb": "网页登录",
       "loginQr": "扫码登录",
       "loginQrQQ": "QQ 扫码登录",
@@ -2338,6 +2358,7 @@
       "label": "已安装插件"
     },
     "plugins": {
+      "builtin": "内置",
       "securityWarningTitle": "安装前请注意安全风险",
       "securityWarning": "插件为第三方代码，软件已尽可能做了沙箱隔离，但仍无法完全杜绝风险，恶意插件可能访问你的数据或执行危险操作。请仅安装来自可信来源的插件。",
       "hint": "从本地或在线安装",
@@ -2654,6 +2675,7 @@
       "importToLocal": "导入到本地歌单"
     },
     "onlinePlaylist": "在线歌单",
+    "noCreatedPlaylist": "暂无自建歌单，请先在 QQ 音乐中创建歌单",
     "playlistNamePlaceholder": "输入歌单名称",
     "create": "新建{type}",
     "name": "{type}名称",

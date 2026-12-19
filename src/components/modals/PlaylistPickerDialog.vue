@@ -3,6 +3,7 @@ import type { Track } from "@shared/types/player";
 import type { ContentScope } from "@/types/collection";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useUserStore } from "@/stores/user";
+import { QQ_PLUGIN_ID, qqSongId, usePluginAccountStore } from "@/stores/pluginAccount";
 import { toast } from "@/composables/useToast";
 import PlaylistCreateDialog from "./PlaylistCreateDialog.vue";
 import IconLucidePlus from "~icons/lucide/plus";
@@ -19,29 +20,57 @@ const emit = defineEmits<{ "update:open": [value: boolean] }>();
 const { t } = useI18n();
 const playlistStore = usePlaylistStore();
 const userStore = useUserStore();
+const accounts = usePluginAccountStore();
+const qqUser = computed(() =>
+  props.tracks.length && props.tracks.every(qqSongId)
+    ? accounts.profiles[QQ_PLUGIN_ID]?.userId
+    : undefined,
+);
+const qqLoading = ref(false);
 
-/** 允许切换至网易云在线歌单（仅全部为网易云曲目且已登录时显示） */
+/** 仅允许同一平台的曲目加入对应账号的在线歌单 */
 const canSwitchOnline = computed(
   () =>
-    userStore.isLoggedIn &&
-    props.tracks.length > 0 &&
-    props.tracks.every((track) => track.source === "netease"),
+    !!qqUser.value ||
+    (userStore.isLoggedIn &&
+      props.tracks.length > 0 &&
+      props.tracks.every((track) => track.source === "netease")),
 );
 
 const activeScope = ref<ContentScope>(props.mode);
 
 watch(
-  () => [props.open, props.mode, canSwitchOnline.value] as const,
-  ([isOpen, nextMode, allowOnline]) => {
+  () => [props.open, props.mode, canSwitchOnline.value, qqUser.value] as const,
+  ([isOpen, nextMode, allowOnline, userId], _, onCleanup) => {
     if (!isOpen) return;
-    activeScope.value = nextMode === "online" && allowOnline ? "online" : "local";
+    activeScope.value = userId || (nextMode === "online" && allowOnline) ? "online" : "local";
+    if (!userId) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    qqLoading.value = true;
+    void accounts
+      .ensurePlaylists(QQ_PLUGIN_ID, true)
+      .catch(() => {
+        if (active) toast.error(t("liked.toast.failed"));
+      })
+      .finally(() => {
+        if (active) qqLoading.value = false;
+      });
   },
   { immediate: true },
 );
 
 const scopeTabs = computed(() => [
   { key: "local", label: t("collection.localPlaylist") },
-  { key: "online", label: t("collection.onlinePlaylist") },
+  {
+    key: "online",
+    label: qqUser.value
+      ? (accounts.accounts.find((item) => item.pluginId === QQ_PLUGIN_ID)?.name ??
+        t("collection.onlinePlaylist"))
+      : t("collection.onlinePlaylist"),
+  },
 ]);
 
 /** 列表项的统一形状 */
@@ -61,6 +90,12 @@ const entries = computed<PickerEntry[]>(() => {
       cover: pl.cover,
       trackCount: pl.trackCount ?? 0,
     }));
+  }
+  if (qqUser.value) {
+    if (qqLoading.value) return [];
+    return (accounts.playlists[QQ_PLUGIN_ID] ?? [])
+      .filter((item) => item.id.startsWith("own:"))
+      .map((item) => ({ ...item, trackCount: item.trackCount ?? 0 }));
   }
   // 跳过"我喜欢"，红心按钮负责那条路径
   return userStore.createdPlaylists
@@ -89,6 +124,17 @@ const handlePick = async (playlistId: string): Promise<void> => {
     let count = 0;
     if (activeScope.value === "local") {
       count = await playlistStore.addTracks(playlistId, props.tracks);
+    } else if (qqUser.value) {
+      const userId = qqUser.value;
+      const ids = [...new Set(props.tracks.map(qqSongId))];
+      for (let offset = 0; offset < ids.length; offset += 100) {
+        const songIds = ids.slice(offset, offset + 100);
+        if (await window.api.plugins.writeQQPlaylist({ userId, playlistId, songIds }))
+          count += songIds.length;
+      }
+      void accounts
+        .ensurePlaylists(QQ_PLUGIN_ID, true)
+        .catch((err) => console.warn("[playlist] 刷新歌单失败", err));
     } else {
       const ids = props.tracks.map((track) => track.id);
       count = await userStore.addTracksToPlaylist(playlistId, ids);
@@ -120,8 +166,15 @@ const handlePick = async (playlistId: string): Promise<void> => {
       <STabs v-model="activeScope" :tabs="scopeTabs" type="segment" round />
     </div>
     <div class="max-h-96 overflow-y-auto flex flex-col">
+      <div
+        v-if="qqUser && activeScope === 'online' && (qqLoading || !entries.length)"
+        class="py-6 text-center text-sm text-on-surface-variant"
+      >
+        {{ t(qqLoading ? "common.loading" : "collection.noCreatedPlaylist") }}
+      </div>
       <!-- 新建 -->
       <div
+        v-if="!qqUser || activeScope === 'local'"
         class="flex items-center gap-3 p-2 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors"
         @click="createDialogOpen = true"
       >

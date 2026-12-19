@@ -75,7 +75,7 @@ const showComments = (): void => {
         <template #icon><IconLucideChevronDown /></template>
       </SButton>
       <SButton
-        v-if="displayTrack?.source !== 'plugin'"
+        v-if="displayTrack?.source !== 'plugin' || fav.qqSongId(displayTrack)"
         type="cover"
         variant="ghost"
         size="large"
@@ -101,14 +101,21 @@ const showComments = (): void => {
         <template #icon><IconLucideMessageCircle /></template>
       </SButton>
       <SButton
-        v-if="displayTrack?.source === 'local' || displayTrack?.source === 'netease'"
+        v-if="
+          displayTrack?.source === 'local' ||
+          displayTrack?.source === 'netease' ||
+          fav.qqSongId(displayTrack)
+        "
         type="cover"
         variant="ghost"
         size="large"
         circle
         @click="displayTrack && openPicker([displayTrack])"
       >
-        <template #icon><IconLucideListPlus /></template>
+        <template #icon>
+          <IconSpAmStar v-if="fav.qqSongId(displayTrack)" />
+          <IconLucideListPlus v-else />
+        </template>
       </SButton>
       <SDropdownMenu
         v-if="canDownload"

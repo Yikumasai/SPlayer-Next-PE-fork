@@ -497,6 +497,7 @@ export const resolvePluginLyric = async (track: Track): Promise<ResolvedLyric | 
   const plugins = usePluginsStore();
   for (const info of plugins.list) {
     if (!info.enabled || info.status.state !== "ready") continue;
+    if (info.manifest.builtinPlatform && track.source !== "plugin") continue;
     if (track.source === "plugin" && info.manifest.id !== track.plugin?.pluginId) continue;
     for (const [source, cap] of Object.entries(info.status.sources)) {
       if (track.source === "plugin" && source !== track.plugin?.source) continue;

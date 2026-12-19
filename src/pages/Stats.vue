@@ -21,7 +21,8 @@ const topAlbums = shallowRef<TopAlbum[]>([]);
 const topArtists = shallowRef<TopArtist[]>([]);
 const loading = ref(true);
 
-onMounted(async () => {
+// 统计页被 KeepAlive 缓存，每次进入都重新读取
+onActivated(async () => {
   try {
     const [library, history, hourlyHistory, songs, albums, artists] = await Promise.all([
       window.api.stats.getLibraryStats(),

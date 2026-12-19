@@ -1,13 +1,3 @@
-import type { Platform, PlatformProfile } from "@shared/types/platform";
-import {
-  fetchQQMusicLoginStatus,
-  logoutQQMusic,
-  qqmusicQrLoginAdapter,
-  qqmusicWxQrLoginAdapter,
-  setQQMusicCookie,
-} from "./qqmusic";
-import { fetchKugouLoginStatus, kugouQrLoginAdapter, logoutKugou, setKugouCookie } from "./kugou";
-
 export type QrLoginState = "expired" | "waiting" | "scanned" | "success";
 
 export interface QrLoginAdapter {
@@ -19,61 +9,13 @@ export interface QrLoginAdapter {
   }>;
 }
 
-export interface QrLoginOption {
-  key: string;
-  labelKey: string;
-  adapter: QrLoginAdapter;
-}
-
-export interface PlatformAccountAdapter {
-  displayName: string;
-  userIdLabel: string;
-  fetchProfile: () => Promise<PlatformProfile | null>;
-  logout: () => Promise<void>;
-  openWebLogin?: () => Promise<boolean>;
-  setCookie?: (cookie: string) => Promise<boolean>;
-  qrLogin?: QrLoginAdapter;
-  qrLoginOptions?: QrLoginOption[];
-}
-
-const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
-  qqmusic: {
-    displayName: "QM",
-    userIdLabel: "UIN",
-    fetchProfile: fetchQQMusicLoginStatus,
-    logout: logoutQQMusic,
-    setCookie: setQQMusicCookie,
-    qrLogin: qqmusicQrLoginAdapter,
-    qrLoginOptions: [
-      {
-        key: "qq",
-        labelKey: "settings.platformLogin.loginQrQQ",
-        adapter: qqmusicQrLoginAdapter,
-      },
-      {
-        key: "wx",
-        labelKey: "settings.platformLogin.loginQrWX",
-        adapter: qqmusicWxQrLoginAdapter,
-      },
-    ],
-  },
-  kugou: {
-    displayName: "KG",
-    userIdLabel: "ID",
-    fetchProfile: fetchKugouLoginStatus,
-    logout: logoutKugou,
-    setCookie: setKugouCookie,
-    qrLogin: kugouQrLoginAdapter,
-  },
-};
-
 /**
- * 获取平台账号适配器
- * @param platform - 音乐平台
- * @returns 平台账号适配器
+ * 将插件账号动作适配为统一的扫码面板接口
+ * @param pluginId - 账号所属插件
+ * @param method - QQ 音乐的可选微信登录方式
+ * @returns 登录二维码生成和轮询接口
  */
-export const getPlatformAccountAdapter = (platform: Platform): PlatformAccountAdapter => {
-  const adapter = adapters[platform];
-  if (!adapter) throw new Error(`平台暂不支持账号连接: ${platform}`);
-  return adapter;
-};
+export const pluginQrAdapter = (pluginId: string, method?: "wx"): QrLoginAdapter => ({
+  create: () => window.api.plugins.accountQr(pluginId, method),
+  check: (key) => window.api.plugins.accountQrCheck(pluginId, key),
+});

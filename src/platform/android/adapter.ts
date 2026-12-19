@@ -115,6 +115,7 @@ const ipcOk = <T>(data: T): { success: true; data: T } => ({ success: true, data
 const createAndroidStatsBridge = (bridge?: AndroidBridge): Window["api"]["stats"] => ({
   recordPlay: () => {},
   recordFavorite: () => {},
+  onFlush: () => () => {},
   getStatsSummary: () =>
     callBridge(bridge, "stats:getStatsSummary", [], () => ({
       todayListenedMs: 0,

@@ -13,6 +13,17 @@ import { pluginRegistry } from "@main/plugins/registry";
 import { resolveUrl, invokeMenu } from "@main/plugins/router";
 import { matchLyric, matchCover } from "@main/plugins/metadata";
 import { searchPluginTracks } from "@main/plugins/search";
+import {
+  pluginAccountLogout,
+  pluginAccountProfile,
+  pluginAccountQr,
+  pluginAccountQrCheck,
+  pluginDiscoverHome,
+  pluginLibraryLiked,
+  pluginLibraryPlaylist,
+  pluginLibraryPlaylists,
+  pluginWriteQQPlaylist,
+} from "@main/plugins/account";
 import { fetchScript, fetchMarket } from "@main/plugins/net";
 import { broadcast } from "@main/utils/broadcast";
 import { coreLog } from "@main/utils/logger";
@@ -144,6 +155,24 @@ export const registerPluginIpc = (): void => {
   });
 
   ipcMain.handle("plugin:search", (_event, args: PluginSearchArgs) => searchPluginTracks(args));
+
+  ipcMain.handle("plugin:accountQr", (_event, pluginId: string, method?: "wx") =>
+    pluginAccountQr(pluginId, method),
+  );
+  ipcMain.handle("plugin:accountQrCheck", (_event, pluginId: string, key: string) =>
+    pluginAccountQrCheck(pluginId, key),
+  );
+  ipcMain.handle("plugin:accountProfile", (_event, pluginId: string) =>
+    pluginAccountProfile(pluginId),
+  );
+  ipcMain.handle("plugin:accountLogout", (_event, pluginId: string) =>
+    pluginAccountLogout(pluginId),
+  );
+  ipcMain.handle("plugin:libraryLiked", (_event, args) => pluginLibraryLiked(args));
+  ipcMain.handle("plugin:writeQQPlaylist", (_event, args) => pluginWriteQQPlaylist(args));
+  ipcMain.handle("plugin:libraryPlaylists", (_event, args) => pluginLibraryPlaylists(args));
+  ipcMain.handle("plugin:libraryPlaylist", (_event, args) => pluginLibraryPlaylist(args));
+  ipcMain.handle("plugin:discoverHome", (_event, args) => pluginDiscoverHome(args));
 
   ipcMain.handle("plugin:resolveUrl", async (_evt, args) => {
     return resolveUrl(args);

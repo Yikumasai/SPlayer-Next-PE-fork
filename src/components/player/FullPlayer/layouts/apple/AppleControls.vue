@@ -191,7 +191,7 @@ const {
         </SMarquee>
       </div>
       <SButton
-        v-if="displayTrack?.source !== 'plugin'"
+        v-if="displayTrack?.source !== 'plugin' || fav.qqSongId(displayTrack)"
         type="cover"
         variant="text"
         size="auto"
@@ -203,9 +203,26 @@ const {
           :active="fav.isLiked(displayTrack)"
           :class="props.portrait ? 'size-[clamp(23px,5.8vw,30px)]' : 'size-[22px]'"
         >
-          <template #on><IconSpAmStarFilled class="text-cover" /></template>
-          <template #off><IconSpAmStar /></template>
+          <template #on>
+            <IconMaterialSymbolsFavoriteRounded v-if="fav.qqSongId(displayTrack)" />
+            <IconSpAmStarFilled v-else class="text-cover" />
+          </template>
+          <template #off>
+            <IconMaterialSymbolsFavoriteOutlineRounded v-if="fav.qqSongId(displayTrack)" />
+            <IconSpAmStar v-else />
+          </template>
         </SIconSwap>
+      </SButton>
+      <SButton
+        v-if="displayTrack && fav.qqSongId(displayTrack)"
+        type="cover"
+        variant="text"
+        size="auto"
+        class="p-1.5 rounded-full text-cover/90 hover:bg-white/10"
+        :title="t('collection.addTo', { type: t('collection.playlist') })"
+        @click="openPicker([displayTrack])"
+      >
+        <IconSpAmStar class="size-[22px]" />
       </SButton>
       <SDropdownMenu
         v-if="media.track"

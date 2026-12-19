@@ -1,6 +1,7 @@
 import { app } from "electron";
 import { shutdown as shutdownMedia } from "@main/services/media";
 import { closeDatabase } from "@main/database";
+import { flushPlayStats } from "@main/ipc/stats";
 import { pluginRegistry } from "@main/plugins/registry";
 import { dispose as disposePlaybackBridge } from "@main/plugins/playbackBridge";
 import { stopServer } from "@main/server";
@@ -11,6 +12,7 @@ import { stopPluginAudioServer } from "@main/services/pluginAudio";
 import { coreLog } from "@main/utils/logger";
 
 const cleanupTasks: Array<[string, () => void | Promise<void>]> = [
+  ["播放统计", flushPlayStats],
   ["外部 API", stopServer],
   ["MCP", stopMcpServer],
   ["插件", () => pluginRegistry.shutdown()],

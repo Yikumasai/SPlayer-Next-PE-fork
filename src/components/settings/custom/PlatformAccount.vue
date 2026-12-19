@@ -1,22 +1,22 @@
 <script setup lang="ts">
-import { useDataStore } from "@/stores/data";
+import { usePluginAccountStore } from "@/stores/pluginAccount";
 import { toast } from "@/composables/useToast";
-import { getPlatformAccountAdapter } from "@/apis/login/platform";
+import { pluginQrAdapter } from "@/apis/login/platform";
 import { REPO_NAME } from "@/utils/config";
-import type { Platform } from "@shared/types/platform";
+
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
-const dataStore = useDataStore();
+const accounts = usePluginAccountStore();
 
-const props = defineProps<{ platform: Platform }>();
-const adapter = computed(() => getPlatformAccountAdapter(props.platform));
-const platformName = computed(() => adapter.value.displayName);
-
-const profile = computed(() => dataStore.getPlatformProfile(props.platform));
-const loggingIn = ref(false);
+const props = defineProps<{ platform: "qqmusic" | "kugou" }>();
+const account = computed(() =>
+  accounts.accounts.find((item) => item.builtinPlatform === props.platform),
+);
+const platformName = computed(() => account.value?.name ?? "");
+const profile = computed(() => account.value && accounts.profiles[account.value.pluginId]);
 const confirmOpen = ref(false);
 const cookieModalOpen = ref(false);
 const qrModalOpen = ref(false);
@@ -24,39 +24,26 @@ const cookieSubmitting = ref(false);
 const manualCookie = ref("");
 const selectedQrKey = ref<string>("");
 
-const qrDropdownItems = computed<DropdownMenuItem[]>(() => {
-  if (!adapter.value.qrLoginOptions) return [];
-  return adapter.value.qrLoginOptions.map((opt) => ({
-    key: opt.key,
-    label: t(opt.labelKey),
-  }));
-});
+const qrDropdownItems = computed<DropdownMenuItem[]>(() => [
+  { key: "qq", label: t("settings.platformLogin.loginQrQQ") },
+  { key: "wx", label: t("settings.platformLogin.loginQrWX") },
+]);
 
-const activeQrAdapter = computed(() => {
-  if (adapter.value.qrLoginOptions?.length) {
-    const target = adapter.value.qrLoginOptions.find((o) => o.key === selectedQrKey.value);
-    return target?.adapter ?? adapter.value.qrLoginOptions[0].adapter;
-  }
-  return adapter.value.qrLogin;
-});
+const activeQrAdapter = computed(
+  () =>
+    account.value &&
+    pluginQrAdapter(account.value.pluginId, selectedQrKey.value === "wx" ? "wx" : undefined),
+);
+const currentQrTitle = computed(
+  () => qrDropdownItems.value.find((item) => item.key === selectedQrKey.value)?.label,
+);
 
-const currentQrTitle = computed(() => {
-  if (adapter.value.qrLoginOptions?.length) {
-    const target = adapter.value.qrLoginOptions.find((o) => o.key === selectedQrKey.value);
-    return target ? t(target.labelKey) : "";
-  }
-  return "";
-});
-
+/**
+ * 按所选登录方式打开扫码窗口
+ * @param key - 登录方式标识
+ */
 const handleQrOptionSelect = (key: string): void => {
   selectedQrKey.value = key;
-  qrModalOpen.value = true;
-};
-
-const openSingleQrModal = (): void => {
-  if (adapter.value.qrLoginOptions?.length) {
-    selectedQrKey.value = adapter.value.qrLoginOptions[0].key;
-  }
   qrModalOpen.value = true;
 };
 
@@ -67,70 +54,34 @@ watch(cookieModalOpen, (val) => {
   }
 });
 
-/** 刷新登录状态并同步 Store */
-const refresh = async (): Promise<void> => {
-  const latest = await adapter.value.fetchProfile();
-  dataStore.setPlatformProfile(props.platform, latest);
-};
-
-onMounted(refresh);
-
-/** 发起网页登录 */
-const handleLogin = async (): Promise<void> => {
-  loggingIn.value = true;
-  try {
-    const ok = await adapter.value.openWebLogin?.();
-    if (ok) {
-      await refresh();
-      if (profile.value) {
-        toast.success(
-          t("settings.platformLogin.toast.loginSuccess", {
-            name: platformName.value,
-            user: profile.value.nickname,
-          }),
-        );
-      } else {
-        toast.error(t("settings.platformLogin.toast.loginFailed", { name: platformName.value }));
-      }
-    }
-  } catch (err) {
-    toast.error(t("settings.platformLogin.toast.loginFailed", { name: platformName.value }));
-    console.error(err);
-  } finally {
-    loggingIn.value = false;
-  }
-};
-
-/** 断开连接 / 登出 */
+/** 退出平台插件并清空账号曲库 */
 const handleDisconnect = async (): Promise<void> => {
   confirmOpen.value = false;
-  await adapter.value.logout();
-  dataStore.clearPlatformProfile(props.platform);
+  if (!account.value) return;
+  await accounts.logout(account.value.pluginId);
   toast.success(t("settings.platformLogin.toast.logoutDone", { name: platformName.value }));
 };
 
-/** 手动输入 Cookie 提交 */
+/** 将手动凭据交给宿主保存，并通过插件校验登录状态 */
 const handleManualCookieSubmit = async (): Promise<void> => {
   const cookieStr = manualCookie.value.trim();
-  if (!cookieStr || cookieSubmitting.value) return;
+  if (!account.value || !cookieStr || cookieSubmitting.value) return;
 
   cookieSubmitting.value = true;
   try {
-    const ok = await adapter.value.setCookie?.(cookieStr);
+    const { ok } = await window.api.apis.setCookie(props.platform, cookieStr);
     if (!ok) {
       toast.error(t("settings.platformLogin.toast.cookieInvalid"));
       return;
     }
 
-    const latest = await adapter.value.fetchProfile();
+    const latest = await accounts.refreshProfile(account.value.pluginId);
     if (latest) {
-      dataStore.setPlatformProfile(props.platform, latest);
       cookieModalOpen.value = false;
       manualCookie.value = "";
       toast.success(t("settings.platformLogin.toast.cookieSuccess", { name: platformName.value }));
     } else {
-      await adapter.value.logout();
-      dataStore.clearPlatformProfile(props.platform);
+      await accounts.logout(account.value.pluginId);
       toast.error(t("settings.platformLogin.toast.cookieInvalid"));
     }
   } catch (err) {
@@ -145,7 +96,8 @@ const handleManualCookieSubmit = async (): Promise<void> => {
  * 二维码登录成功回调
  */
 const handleQrSuccess = async (): Promise<void> => {
-  await refresh();
+  if (!account.value) return;
+  await accounts.refreshProfile(account.value.pluginId).catch(() => null);
   if (!profile.value) {
     toast.error(t("settings.platformLogin.toast.loginFailed", { name: platformName.value }));
     return;
@@ -198,7 +150,7 @@ const handleQrSuccess = async (): Promise<void> => {
           <div class="text-sm text-on-surface-variant/70 mt-0.5 truncate">
             {{
               profile
-                ? `${adapter.userIdLabel}: ${profile.userId}`
+                ? `${account?.userIdLabel}: ${profile.userId}`
                 : t("settings.platformLogin.desc")
             }}
           </div>
@@ -215,12 +167,7 @@ const handleQrSuccess = async (): Promise<void> => {
           </SButton>
         </template>
         <template v-else>
-          <SButton
-            v-if="adapter.setCookie"
-            variant="secondary"
-            size="small"
-            @click="cookieModalOpen = true"
-          >
+          <SButton variant="secondary" size="small" @click="cookieModalOpen = true">
             <template #icon>
               <IconLucideKey class="size-3.5" />
             </template>
@@ -229,7 +176,7 @@ const handleQrSuccess = async (): Promise<void> => {
 
           <!-- 多扫码方式下拉菜单 -->
           <SDropdownMenu
-            v-if="adapter.qrLoginOptions && adapter.qrLoginOptions.length > 1"
+            v-if="platform === 'qqmusic'"
             :items="qrDropdownItems"
             @select="handleQrOptionSelect"
           >
@@ -246,28 +193,14 @@ const handleQrSuccess = async (): Promise<void> => {
 
           <!-- 单扫码方式按钮 -->
           <SButton
-            v-else-if="adapter.qrLogin"
+            v-else
             variant="secondary"
             size="small"
             type="primary"
-            @click="openSingleQrModal"
+            @click="qrModalOpen = true"
           >
             <template #icon><IconLucideQrCode class="size-4" /></template>
             {{ t("settings.platformLogin.loginQr") }}
-          </SButton>
-
-          <SButton
-            v-if="adapter.openWebLogin"
-            variant="secondary"
-            size="small"
-            type="primary"
-            :loading="loggingIn"
-            @click="handleLogin"
-          >
-            <template #icon>
-              <IconLucideLogIn class="size-4" />
-            </template>
-            {{ t("settings.platformLogin.loginWeb") }}
           </SButton>
         </template>
       </div>

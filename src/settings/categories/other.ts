@@ -1,6 +1,8 @@
 import type { SettingCategory } from "@/types/settings-schema";
 import { useSettingsStore } from "@/stores/settings";
+import { usePluginAccountStore } from "@/stores/pluginAccount";
 import PlatformAccount from "@/components/settings/custom/PlatformAccount.vue";
+import PluginAccounts from "@/components/settings/custom/PluginAccounts.vue";
 import SkipKeywordsConfig from "@/components/settings/custom/SkipKeywordsConfig.vue";
 import IconLucideSettings from "~icons/lucide/settings";
 
@@ -17,12 +19,15 @@ const otherCategory: SettingCategory = {
           type: "custom",
           component: PlatformAccount,
           componentProps: { platform: "qqmusic" },
+          visible: () =>
+            usePluginAccountStore().accounts.some((item) => item.builtinPlatform === "qqmusic"),
           fullWidth: true,
           descriptionKey: "settings.platformLogin.desc",
           keywords: [
             "settings.platformLogin.title",
             "settings.platformLogin.desc",
-            "settings.platformLogin.loginWeb",
+            "settings.platformLogin.loginQrQQ",
+            "settings.platformLogin.loginQrWX",
             "settings.platformLogin.manualCookie",
           ],
         },
@@ -31,6 +36,8 @@ const otherCategory: SettingCategory = {
           type: "custom",
           component: PlatformAccount,
           componentProps: { platform: "kugou" },
+          visible: () =>
+            usePluginAccountStore().accounts.some((item) => item.builtinPlatform === "kugou"),
           fullWidth: true,
           descriptionKey: "settings.platformLogin.desc",
           keywords: [
@@ -39,6 +46,15 @@ const otherCategory: SettingCategory = {
             "settings.platformLogin.loginQr",
             "settings.platformLogin.manualCookie",
           ],
+        },
+        {
+          key: "pluginAccounts",
+          type: "custom",
+          component: PluginAccounts,
+          fullWidth: true,
+          descriptionKey: "settings.platformLogin.desc",
+          keywords: ["settings.platformLogin.title", "settings.platformLogin.loginQr"],
+          visible: () => usePluginAccountStore().scriptAccounts.length > 0,
         },
       ],
     },

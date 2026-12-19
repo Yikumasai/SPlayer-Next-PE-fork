@@ -11,6 +11,10 @@ import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
 
 let registering: Promise<string> | null = null;
 
+/**
+ * 注册酷狗设备，写回标识时保留期间更新的账号会话
+ * @returns 设备标识
+ */
 const registerDevice = async (): Promise<string> => {
   const session = getSessionCookies("kugou");
   const guid = session.guid || randomUUID();
@@ -89,7 +93,7 @@ const registerDevice = async (): Promise<string> => {
   };
   const dfid = result.data?.dfid;
   if (result.status !== 1 || !dfid) throw new Error("KG register device failed");
-  saveSessionCookies("kugou", { ...session, guid, dfid });
+  saveSessionCookies("kugou", { ...getSessionCookies("kugou"), guid, dfid });
   return dfid;
 };
 

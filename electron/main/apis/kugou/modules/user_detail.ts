@@ -15,6 +15,10 @@ interface UserDetailData {
   vip_type?: number;
 }
 
+/**
+ * 读取酷狗资料，仅更新仍属于发起请求时账号的会话
+ * @returns 登录状态和会员资料
+ */
 const userDetail: KGModule = async () => {
   const session = getSessionCookies("kugou");
   if (!session.token || !session.userid) return { code: 200, loggedIn: false };
@@ -44,8 +48,12 @@ const userDetail: KGModule = async () => {
     }).catch(() => null);
     isVip = unionResp?.data?.busi_vip?.[0]?.is_vip === 1;
   }
+  const current = getSessionCookies("kugou");
+  if (current.token !== session.token || current.userid !== session.userid) {
+    return { code: 200, loggedIn: false };
+  }
   const nextSession: Record<string, string> = {
-    ...session,
+    ...current,
     ...(nickname ? { nickname: String(nickname) } : {}),
     ...(avatar ? { avatar: String(avatar).replace(/^http:\/\//, "https://") } : {}),
     ...(data.vip_type !== undefined ? { vip_type: String(data.vip_type) } : {}),

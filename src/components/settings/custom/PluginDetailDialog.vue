@@ -248,7 +248,13 @@ const setOpen = (value: boolean): void => emit("update:open", value);
             <span class="text-on-surface-variant/50">
               {{ t("settings.plugins.detail.installed") }}
             </span>
-            <span>{{ fmtDate(info.manifest.installedAt) }}</span>
+            <span>
+              {{
+                info.manifest.builtinPlatform
+                  ? t("settings.plugins.builtin")
+                  : fmtDate(info.manifest.installedAt)
+              }}
+            </span>
           </div>
           <div class="flex gap-2">
             <span class="text-on-surface-variant/50">

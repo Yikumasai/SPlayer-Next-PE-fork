@@ -6,6 +6,15 @@ Plugins can add independent catalogs, resolve playback URLs, provide lyrics and 
 
 Open **Settings → Plugin Management**. Each installed plugin card shows its name, version, author, runtime state, and supported sources.
 
+## QQ Music and Kugou Music
+
+Both plugins ship with the desktop app and are enabled by default. Select a platform on Home to browse public recommendations and open playlists. Sign in under **Settings → Other → Platform Login** to access liked songs and account playlists. Existing sessions are reused.
+
+- QQ Music supports QQ and WeChat QR sign-in. Its daily picks, personalized songs, playlist recommendations and new releases follow the approach in [Lilt](https://github.com/Amamiya23/Lilt).
+- Kugou Music uses your Standard or Concept setting. Home shows daily picks, playlists, new releases and recent plays for signed-in users. The feeds and cloud playlist ordering follow [mygo-music-kugou-lite](https://github.com/bitbyte404/mygo-music-kugou-lite).
+
+Account libraries are read-only. Playback and quality depend on platform permissions. Built-in plugins update with the app. Disabling one hides its Home and library entries and stops queued plugin tracks from resolving until you enable it again. Existing platform tracks keep their original playback path.
+
 ## Installing a plugin
 
 - **Plugin market:** Choose a plugin in the market and select Install.
