@@ -1989,6 +1989,7 @@
       "description": "隐藏播放栏的空间声场快捷入口，仍可在播放器设置中打开"
     },
     "fontConfig": {
+      "bundledYaHei": "微软雅黑（内置）",
       "label": "字体配置",
       "description": "统一配置应用、歌词和外部歌词窗口的字体",
       "title": "字体配置",

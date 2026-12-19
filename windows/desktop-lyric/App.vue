@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lyricFontFamily } from "@/utils/lyric/bundledFont";
 import { TransitionGroup } from "vue";
 import type { DesktopLyricSettings } from "@shared/types/settings";
 import LyricLine from "./components/LyricLine.vue";
@@ -158,7 +159,7 @@ const rootStyle = computed(() => ({
   "--dl-mask": config.backgroundMaskColor,
   "--dl-mask-pad-x": `${config.fontSize * 0.4}px`,
   "--dl-anim": config.animation ? "0.4s" : "0s",
-  fontFamily: config.fontFamily || undefined,
+  fontFamily: lyricFontFamily(config.fontFamily),
   "-webkit-app-region": !config.locked && cssDragEnabled.value ? "drag" : "no-drag",
 }));
 

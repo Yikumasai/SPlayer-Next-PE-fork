@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lyricFontFamily } from "@/utils/lyric/bundledFont";
 import type { DynamicIslandSettings } from "@shared/types/settings";
 import type { LyricLine } from "lyric-kit";
 
@@ -72,9 +73,10 @@ let smoothShapeWidth = viewportWidth.value;
 const notchFusionEnabled = computed(() => isMac && config.notchFusion && mode.value === "snapped");
 
 /* 文本测量：优先使用 config.fontFamily，确保与渲染一致 */
+const fontFamily = computed(() => lyricFontFamily(config.fontFamily));
 const measureCtx = document.createElement("canvas").getContext("2d")!;
 const measureTextWidth = (text: string, sizePx: number = fontSize.value): number => {
-  const family = config.fontFamily || getComputedStyle(document.documentElement).fontFamily;
+  const family = fontFamily.value || getComputedStyle(document.documentElement).fontFamily;
   measureCtx.font = `${config.fontWeight} ${sizePx}px ${family}`;
   return Math.ceil(measureCtx.measureText(text).width);
 };
@@ -347,12 +349,11 @@ watch([() => config.doubleLine, () => config.showTranslation], () => {
   applyMeasuredWidth(targetPx);
 });
 
-/* 尺寸/字重变化：重测宽度，不走 swap 动画 */
-watch([() => config.scale, () => config.fontWeight, () => config.fontFamily], () => {
-  if (phase !== "idle") return;
-  const targetPx = measureTarget();
-  applyMeasuredWidth(targetPx);
-});
+/** 字体载入或样式变化后，按实际字形宽度更新窗口 */
+const refreshTextWidth = (): void => {
+  if (phase === "idle") applyMeasuredWidth(measureTarget());
+};
+watch([() => config.scale, () => config.fontWeight, fontFamily], refreshTextWidth);
 
 watch(notchFusionEnabled, () => {
   if (phase !== "idle") return;
@@ -487,7 +488,7 @@ const rootStyle = computed(() => ({
   "--di-fusion-content-width": `${Math.max(1, shapeWidth.value - SHAPE_SIDE_OVERHANG * 2)}px`,
   "--di-snap-radius": `${snapRadius.value}px`,
   "--di-lyric-scale": lyricScale.value,
-  fontFamily: config.fontFamily || undefined,
+  fontFamily: fontFamily.value,
   "-webkit-app-region": config.useCSSDrag ? "drag" : "no-drag",
 }));
 
@@ -527,6 +528,7 @@ watch(
 onMounted(async () => {
   syncViewportSize();
   window.addEventListener("resize", syncViewportSize);
+  document.fonts.addEventListener("loadingdone", refreshTextWidth);
   // 初始窗口宽度匹配 fallback 文本宽度，避免启动时窗口偏心
   resizeWindow(rawLyricWidth.value);
   // 确保初始 width 被浏览器 paint
@@ -560,6 +562,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", syncViewportSize);
+  document.fonts.removeEventListener("loadingdone", refreshTextWidth);
   if (pendingWindowShrinkTimer !== null) {
     window.clearTimeout(pendingWindowShrinkTimer);
     pendingWindowShrinkTimer = null;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lyricFontFamily, lyricFontOverride } from "@/utils/lyric/bundledFont";
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
@@ -156,11 +157,11 @@ const effectiveFontWeight = computed(() => settings.lyric.fontWeight);
         '--amll-lp-color': settings.lyric.lyricBlendMode === 'apple-music' ? '#ffffff' : undefined,
         fontWeight: String(effectiveFontWeight),
         lineHeight: props.portrait ? '1.22' : undefined,
-        fontFamily: settings.lyric.fontFamily || undefined,
-        '--lyric-font-zh': settings.lyric.fontFamilyChinese || undefined,
-        '--lyric-font-ja': settings.lyric.fontFamilyJapanese || undefined,
-        '--lyric-font-ko': settings.lyric.fontFamilyKorean || undefined,
-        '--lyric-font-latin': settings.lyric.fontFamilyLatin || undefined,
+        fontFamily: lyricFontFamily(settings.lyric.fontFamily, settings.appearance.fontFamily),
+        '--lyric-font-zh': lyricFontOverride(settings.lyric.fontFamilyChinese),
+        '--lyric-font-ja': lyricFontOverride(settings.lyric.fontFamilyJapanese),
+        '--lyric-font-ko': lyricFontOverride(settings.lyric.fontFamilyKorean),
+        '--lyric-font-latin': lyricFontOverride(settings.lyric.fontFamilyLatin),
         mixBlendMode:
           settings.lyric.lyricBlendMode === 'apple-music'
             ? 'normal'

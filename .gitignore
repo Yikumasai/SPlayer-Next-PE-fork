@@ -42,3 +42,7 @@ android/build/
 android/app/build/
 android/local.properties
 android/app/src/main/assets/web/
+
+# 本机提供的授权歌词字体
+/resources/lyric-fonts/*
+!/resources/lyric-fonts/README.md
