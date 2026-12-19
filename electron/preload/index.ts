@@ -1,5 +1,5 @@
 import os from "os";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { getLyricFonts } from "./lyricFonts";
 import type { LyricFormat } from "lyric-kit";
 import type { JocControls } from "@shared/types/joc";
@@ -288,7 +288,7 @@ const api = {
   system: {
     installType: getInstallType(),
     platform: process.platform,
-    lyricFonts: getLyricFonts(fileURLToPath(new URL("../../", import.meta.url)), location.protocol),
+    lyricFonts: getLyricFonts(resolve(import.meta.dirname, "../.."), location.protocol),
     osInfo: {
       type: os.type(),
       arch: os.arch(),
