@@ -96,9 +96,9 @@ pnpm sync:master --push  # 发布集成分支并创建或复用面向 master 的
 
 脚本固定最新 `origin/master` 与 `upstream/dev`（没有 upstream 时使用 `origin/dev`），在独立兄弟 worktree 中合并，不切换或合并当前工作区的 master/dev。冲突或检查失败会保留现场并打印路径，不 stash、不覆盖已有分支，也不强推。
 
-集成结果必须通过冻结锁文件安装、类型检查和测试；`--push` 只推送集成分支，绝不直接推送 master。手动 **Sync Dev to Master** 工作流复用相同入口，已停用定时直推。面向 master 的 PR 会执行 CI、测试与 Windows/macOS/Linux 构建；使用 merge commit 合入以保留上游祖先关系。
+集成脚本会使用冻结的锁文件安装依赖，并执行类型检查和测试。`--push` 只推送集成分支。合入 `master` 时请使用合并提交保留上游提交历史。
 
-若同步工作流使用 `GITHUB_TOKEN` 创建 PR，GitHub 不会因此触发下游 push/PR 工作流。应配置具备仓库及工作流权限的 `SYNC_TOKEN`，或由用户关闭再重新打开 PR 触发检查；也可在集成分支手动运行 Test、Build Dev，但这不代表其他 PR 必需检查已经通过。发布前仍需验收真实播放、旧凭据解密和窗口状态迁移。
+GitHub Actions 仅保留 **Build Dev**。推送到 `master` 且改动匹配工作流中的路径、向 `master` 提交 PR 或手动运行时，会构建 Windows x64、macOS arm64 和 Linux x64 安装包。可在对应的运行页面下载产物。请在本地运行 `pnpm lint`、`pnpm test` 和 `pnpm test:native`。发布前仍需验收真实播放、旧凭据解密和窗口状态迁移。
 
 ## 项目结构
 

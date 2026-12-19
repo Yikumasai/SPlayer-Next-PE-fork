@@ -55,6 +55,7 @@ const githubRepository = (origin: string): string => {
   return `${url.hostname}/${repository}`;
 };
 
+/** 在独立工作区集成并验证 dev，按命令行选项推送集成分支并创建或复用 PR */
 const main = (): void => {
   const args = process.argv.slice(2);
   if (args.some((arg) => arg !== "--push" && arg !== "-p")) {
@@ -198,9 +199,7 @@ const main = (): void => {
       `将 ${sourceRemote}/dev (${source}) 合入 origin/master (${base})。`,
       "同步流程已对该集成提交执行 pnpm install --frozen-lockfile、pnpm typecheck 和 pnpm test。",
       "未直接更新 master；请审查本 PR 后按仓库保护规则合并。",
-      "检查触发说明：使用具有工作流触发权限的 SYNC_TOKEN/PAT 创建或更新 PR 时，正常触发 PR 工作流。",
-      "若使用 GITHUB_TOKEN，GitHub 不会因此触发下游 push/PR 工作流；本次同步检查不代表三平台构建或其他 PR 检查已运行。",
-      "这种情况下请由有权限的用户关闭并重新打开 PR 以触发 PR 检查，或手动 dispatch Test 和 Build Dev 并选择本集成分支；必需检查仍须满足。",
+      "请核对 Build Dev 的三平台构建结果。若未自动触发，可在 Actions 中选择本集成分支手动运行 Build Dev。",
     ].join("\n\n"),
   ]);
 };

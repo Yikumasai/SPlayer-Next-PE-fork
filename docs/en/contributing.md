@@ -65,9 +65,9 @@ pnpm sync:master --push  # Publish the integration branch and create or reuse a 
 
 The script pins the latest `origin/master` and `upstream/dev` (or `origin/dev` without upstream), then merges in a separate sibling worktree. It never switches or merges the current worktree's master/dev, stashes work, overwrites an existing branch, or force-pushes. Conflicts and failed checks remain in the printed worktree for inspection.
 
-Frozen-lockfile installation, type checking, and tests must pass before publication. `--push` publishes only the integration branch, never master. The manual **Sync Dev to Master** workflow uses the same entry point; scheduled direct pushes are disabled. Master PRs run CI, tests, and Windows/macOS/Linux builds. Merge with a merge commit to retain upstream ancestry.
+The integration script installs dependencies with a frozen lockfile and runs type checks and tests. `--push` publishes only the integration branch. Use a merge commit when merging into `master` to preserve upstream history.
 
-PRs created with `GITHUB_TOKEN` do not trigger downstream push/PR workflows. Configure `SYNC_TOKEN` with repository/workflow permissions, or have a user close and reopen the PR to trigger checks. Test and Build Dev can also be dispatched on the integration branch, but that does not satisfy other required PR checks. Verify real playback, legacy credential decryption, and window-state migration before release.
+**Build Dev** is the only GitHub Actions workflow. It runs on pushes to `master` that match its path filters, on pull requests targeting `master`, and on manual runs. Download the Windows x64, macOS arm64, and Linux x64 packages from the workflow run. Run `pnpm lint`, `pnpm test`, and `pnpm test:native` locally. Verify real playback, legacy credential decryption, and window-state migration before release.
 
 ## Project structure
 
