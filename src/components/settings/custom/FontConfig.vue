@@ -2,7 +2,12 @@
 import type { StyleValue } from "vue";
 import { useSettingsStore } from "@/stores/settings";
 import { useSystemFonts } from "@/composables/useSystemFonts";
-import { hasBundledYaHei, LYRIC_YAHEI } from "@/utils/lyric/bundledFont";
+import {
+  hasBundledYaHei,
+  hasBundledYaHeiBold,
+  LYRIC_YAHEI,
+  LYRIC_YAHEI_BOLD,
+} from "@/utils/lyric/bundledFont";
 import IconLucideRotateCcw from "~icons/lucide/rotate-ccw";
 
 defineOptions({ inheritAttrs: false });
@@ -80,6 +85,11 @@ const GROUP_ORDER: FontGroup[] = ["general", "appLyric", "externalLyric"];
 
 /** 分组目标 */
 const groupedTargets = computed<Array<{ group: FontGroup; items: FontTarget[] }>>(() => {
+  /**
+   * 根据当前可用的字体展示清空选择后的实际默认值
+   * @param key - 字体配置项
+   * @returns 配置项名称及默认字体提示
+   */
   const buildTarget = (key: FontDraftKey): FontTarget => {
     const name = t(`settings.fontConfig.fields.${key}`);
     const followLyricKeys: FontDraftKey[] = [
@@ -88,20 +98,18 @@ const groupedTargets = computed<Array<{ group: FontGroup; items: FontTarget[] }>
       "lyricKorean",
       "lyricLatin",
     ];
-    const useBundled =
-      hasBundledYaHei &&
-      ((key === "lyric" && !draft.global) || key === "desktopLyric" || key === "dynamicIsland");
-    return {
-      key,
-      label: t("settings.fontConfig.fieldLabel", { name }),
-      defaultLabel: useBundled
-        ? t("settings.fontConfig.bundledYaHei")
-        : key === "lyric"
-          ? t("settings.fontConfig.useGlobal")
-          : followLyricKeys.includes(key)
-            ? t("settings.fontConfig.useLyric")
-            : t("settings.fontConfig.useSystem"),
-    };
+    let defaultLabel = t("settings.fontConfig.useSystem");
+    if (key === "lyric") {
+      if (hasBundledYaHeiBold) defaultLabel = t("settings.fontConfig.bundledYaHeiBold");
+      else if (hasBundledYaHei && !draft.global)
+        defaultLabel = t("settings.fontConfig.bundledYaHei");
+      else defaultLabel = t("settings.fontConfig.useGlobal");
+    } else if (followLyricKeys.includes(key)) {
+      defaultLabel = t("settings.fontConfig.useLyric");
+    } else if (hasBundledYaHei && (key === "desktopLyric" || key === "dynamicIsland")) {
+      defaultLabel = t("settings.fontConfig.bundledYaHei");
+    }
+    return { key, label: t("settings.fontConfig.fieldLabel", { name }), defaultLabel };
   };
   return GROUP_ORDER.map((group) => ({
     group,
@@ -120,16 +128,24 @@ const fontOptions = computed<FontOption[]>(() =>
   fonts.value.map((font) => ({ value: font, label: font, style: { fontFamily: `"${font}"` } })),
 );
 
+/** 歌词字体可单独选择粗体，保留原有的按字重匹配选项 */
 const lyricFontOptions = computed<FontOption[]>(() => {
-  if (!hasBundledYaHei) return fontOptions.value;
-  return [
-    {
+  const options: FontOption[] = [];
+  if (hasBundledYaHeiBold) {
+    options.push({
+      value: LYRIC_YAHEI_BOLD,
+      label: t("settings.fontConfig.bundledYaHeiBold"),
+      style: { fontFamily: `"${LYRIC_YAHEI_BOLD}"` },
+    });
+  }
+  if (hasBundledYaHei) {
+    options.push({
       value: LYRIC_YAHEI,
       label: t("settings.fontConfig.bundledYaHei"),
       style: { fontFamily: `"${LYRIC_YAHEI}"` },
-    },
-    ...fontOptions.value,
-  ];
+    });
+  }
+  return options.concat(fontOptions.value);
 });
 
 /** 字符串 → 数组 */
@@ -273,7 +289,9 @@ const handleSave = async (): Promise<void> => {
             v-else
             class="w-full"
             :model-value="draft[target.key]"
-            :placeholder="t('settings.fontConfig.placeholder')"
+            :placeholder="
+              target.key === 'lyric' ? target.defaultLabel : t('settings.fontConfig.placeholder')
+            "
             clearable
             @update:model-value="handleManualInput(target.key, $event)"
           />

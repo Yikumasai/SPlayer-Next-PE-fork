@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { lyricFontFamily, lyricFontOverride } from "@/utils/lyric/bundledFont";
+import { lyricFontOverride, playerLyricFontFamily } from "@/utils/lyric/bundledFont";
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
@@ -157,7 +157,10 @@ const effectiveFontWeight = computed(() => settings.lyric.fontWeight);
         '--amll-lp-color': settings.lyric.lyricBlendMode === 'apple-music' ? '#ffffff' : undefined,
         fontWeight: String(effectiveFontWeight),
         lineHeight: props.portrait ? '1.22' : undefined,
-        fontFamily: lyricFontFamily(settings.lyric.fontFamily, settings.appearance.fontFamily),
+        fontFamily: playerLyricFontFamily(
+          settings.lyric.fontFamily,
+          settings.appearance.fontFamily,
+        ),
         '--lyric-font-zh': lyricFontOverride(settings.lyric.fontFamilyChinese),
         '--lyric-font-ja': lyricFontOverride(settings.lyric.fontFamilyJapanese),
         '--lyric-font-ko': lyricFontOverride(settings.lyric.fontFamilyKorean),

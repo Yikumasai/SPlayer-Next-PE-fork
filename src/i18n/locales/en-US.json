@@ -2010,6 +2010,7 @@
     },
     "fontConfig": {
       "bundledYaHei": "Microsoft YaHei (bundled)",
+      "bundledYaHeiBold": "Microsoft YaHei Bold",
       "label": "Font Settings",
       "description": "Configure fonts for the app, lyrics, and external lyric windows",
       "title": "Font Settings",

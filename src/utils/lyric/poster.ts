@@ -1,7 +1,7 @@
 import { applyLyricLanguages, type LyricLanguage, type LyricLine } from "lyric-kit";
 import type { Track } from "@shared/types/player";
 import { hexToRgb } from "@/utils/color";
-import { lyricFontFamily, lyricFontOverride } from "./bundledFont";
+import { lyricFontOverride, playerLyricFontFamily } from "./bundledFont";
 
 /** 海报中的一段文本（原文及其翻译、音译） */
 export interface LyricPosterTextLine {
@@ -218,7 +218,7 @@ const drawCovered = (
 export const createLyricPoster = async (options: LyricPosterOptions): Promise<Blob> => {
   const { track, lines, fallbackColor, fonts = {} } = options;
   const globalFont = `${fonts.global ? `${fonts.global}, ` : ""}${FONT_STACK}`;
-  const family = lyricFontFamily(fonts.lyric, fonts.global);
+  const family = playerLyricFontFamily(fonts.lyric, fonts.global);
   const lyricFont = family ? `${family}, ${globalFont}` : globalFont;
 
   /**

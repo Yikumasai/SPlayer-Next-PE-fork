@@ -52,7 +52,7 @@ declare global {
       system: {
         installType: "nsis" | "portable" | "appx" | "dmg" | "appimage";
         platform: NodeJS.Platform;
-        lyricFonts?: { regular: string; bold?: string };
+        lyricFonts?: { regular?: string; bold?: string };
         osInfo: {
           type: string;
           arch: string;
