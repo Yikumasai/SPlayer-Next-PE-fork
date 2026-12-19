@@ -1,5 +1,6 @@
 import type { Configuration } from "electron-builder";
 import { readFileSync } from "node:fs";
+import { BUNDLED_FONT_FILES } from "./shared/types/bundledFonts";
 import { SUPPORTED_AUDIO_EXTENSIONS } from "./shared/utils/audioFile";
 
 /** 音频后缀注册为文件关联 */
@@ -89,6 +90,11 @@ const config: Configuration = {
   electronLanguages: ["zh-CN", "en-US"],
   asarUnpack: ["public/**"],
   extraResources: [
+    {
+      from: "resources/lyric-fonts",
+      to: "lyric-fonts",
+      filter: Object.values(BUNDLED_FONT_FILES),
+    },
     {
       from: "resources/joc",
       to: "joc",
@@ -197,13 +203,6 @@ const config: Configuration = {
     artifactName: LINUX_ARTIFACT_NAME,
     maintainer: "macOS-Terminal",
     category: "Audio;Music;AudioVideo;",
-    extraResources: [
-      {
-        from: "resources/lyric-fonts",
-        to: "lyric-fonts",
-        filter: ["msyh.ttf", "msyh.ttc", "msyhbd.ttf", "msyhbd.ttc"],
-      },
-    ],
     // pacman 由 scripts/package-linux.ts 单独打包，避免精简共享目录里的 Electron
     target: ["AppImage", "deb", "rpm", "tar.gz"],
     syncDesktopName: true,

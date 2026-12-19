@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useSettingsStore } from "@/stores/settings";
+import { globalFontFamily } from "@/utils/lyric/bundledFont";
 import { useSpatialStore } from "@/stores/spatial";
 import { useMediaStore } from "@/stores/media";
 import { useAlbumCoversStore } from "@/stores/albumCovers";
@@ -46,7 +47,7 @@ watch(
 
 watchEffect(() => {
   document.documentElement.toggleAttribute("data-reduced-motion", settings.reducedMotion);
-  const v = settings.appearance.fontFamily;
+  const v = globalFontFamily(settings.appearance.fontFamily);
   const root = document.documentElement.style;
   if (v) root.setProperty("--user-font", `${v}, var(--app-font)`);
   else root.removeProperty("--user-font");

@@ -41,6 +41,7 @@ import { AiModelApi } from "@shared/types/ai";
 import { PlaylistApi } from "@shared/types/playlist";
 import { OpenccApi } from "@shared/types/opencc";
 import type { AutoMixApi } from "@shared/types/automix";
+import type { BundledFontUrls } from "@shared/types/bundledFonts";
 
 declare global {
   interface Window {
@@ -52,7 +53,7 @@ declare global {
       system: {
         installType: "nsis" | "portable" | "appx" | "dmg" | "appimage";
         platform: NodeJS.Platform;
-        lyricFonts?: { regular?: string; bold?: string };
+        lyricFonts?: BundledFontUrls;
         osInfo: {
           type: string;
           arch: string;

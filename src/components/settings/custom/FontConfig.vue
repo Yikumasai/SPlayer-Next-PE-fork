@@ -2,12 +2,8 @@
 import type { StyleValue } from "vue";
 import { useSettingsStore } from "@/stores/settings";
 import { useSystemFonts } from "@/composables/useSystemFonts";
-import {
-  hasBundledYaHei,
-  hasBundledYaHeiBold,
-  LYRIC_YAHEI,
-  LYRIC_YAHEI_BOLD,
-} from "@/utils/lyric/bundledFont";
+import { bundledFamilies } from "@/utils/lyric/bundledFont";
+import type { BundledFontKey } from "@shared/types/bundledFonts";
 import IconLucideRotateCcw from "~icons/lucide/rotate-ccw";
 
 defineOptions({ inheritAttrs: false });
@@ -83,6 +79,13 @@ const TARGET_DEFS: Array<{ key: FontDraftKey; group: FontGroup }> = [
 
 const GROUP_ORDER: FontGroup[] = ["general", "appLyric", "externalLyric"];
 
+const bundledLabels = computed<Record<BundledFontKey, string>>(() => ({
+  regular: t("settings.fontConfig.bundledYaHei"),
+  bold: t("settings.fontConfig.bundledYaHeiBold"),
+  korean: "Apple SD Gothic Neo Bold",
+  latin: "BlinkMacSystemFont Black",
+}));
+
 /** 分组目标 */
 const groupedTargets = computed<Array<{ group: FontGroup; items: FontTarget[] }>>(() => {
   /**
@@ -92,22 +95,21 @@ const groupedTargets = computed<Array<{ group: FontGroup; items: FontTarget[] }>
    */
   const buildTarget = (key: FontDraftKey): FontTarget => {
     const name = t(`settings.fontConfig.fields.${key}`);
-    const followLyricKeys: FontDraftKey[] = [
-      "lyricChinese",
-      "lyricJapanese",
-      "lyricKorean",
-      "lyricLatin",
-    ];
     let defaultLabel = t("settings.fontConfig.useSystem");
     if (key === "lyric") {
-      if (hasBundledYaHeiBold) defaultLabel = t("settings.fontConfig.bundledYaHeiBold");
-      else if (hasBundledYaHei && !draft.global)
-        defaultLabel = t("settings.fontConfig.bundledYaHei");
+      if (bundledFamilies.bold) defaultLabel = bundledLabels.value.bold;
+      else if (bundledFamilies.regular && !draft.global) defaultLabel = bundledLabels.value.regular;
       else defaultLabel = t("settings.fontConfig.useGlobal");
-    } else if (followLyricKeys.includes(key)) {
+    } else if (key.startsWith("lyric")) {
       defaultLabel = t("settings.fontConfig.useLyric");
-    } else if (hasBundledYaHei && (key === "desktopLyric" || key === "dynamicIsland")) {
-      defaultLabel = t("settings.fontConfig.bundledYaHei");
+      if (!draft.lyric) {
+        if (key === "lyricChinese" && bundledFamilies.bold) defaultLabel = bundledLabels.value.bold;
+        if (key === "lyricKorean" && bundledFamilies.korean)
+          defaultLabel = bundledLabels.value.korean;
+        if (key === "lyricLatin" && bundledFamilies.latin) defaultLabel = bundledLabels.value.latin;
+      }
+    } else if (bundledFamilies.regular && key !== "taskbarLyric") {
+      defaultLabel = bundledLabels.value.regular;
     }
     return { key, label: t("settings.fontConfig.fieldLabel", { name }), defaultLabel };
   };
@@ -128,21 +130,16 @@ const fontOptions = computed<FontOption[]>(() =>
   fonts.value.map((font) => ({ value: font, label: font, style: { fontFamily: `"${font}"` } })),
 );
 
-/** 歌词字体可单独选择粗体，保留原有的按字重匹配选项 */
-const lyricFontOptions = computed<FontOption[]>(() => {
+/** 内置字体限于使用浏览器字体的区域，原生任务栏只使用系统字体 */
+const appFontOptions = computed<FontOption[]>(() => {
   const options: FontOption[] = [];
-  if (hasBundledYaHeiBold) {
+  for (const key of Object.keys(bundledFamilies) as BundledFontKey[]) {
+    const family = bundledFamilies[key];
+    if (!family) continue;
     options.push({
-      value: LYRIC_YAHEI_BOLD,
-      label: t("settings.fontConfig.bundledYaHeiBold"),
-      style: { fontFamily: `"${LYRIC_YAHEI_BOLD}"` },
-    });
-  }
-  if (hasBundledYaHei) {
-    options.push({
-      value: LYRIC_YAHEI,
-      label: t("settings.fontConfig.bundledYaHei"),
-      style: { fontFamily: `"${LYRIC_YAHEI}"` },
+      value: family,
+      label: bundledLabels.value[key],
+      style: { fontFamily: `"${family}"` },
     });
   }
   return options.concat(fontOptions.value);
@@ -276,7 +273,7 @@ const handleSave = async (): Promise<void> => {
             v-if="mode === 'select'"
             class="w-full"
             :model-value="parseFontChain(draft[target.key])"
-            :options="target.key === 'global' ? fontOptions : lyricFontOptions"
+            :options="target.key === 'taskbarLyric' ? fontOptions : appFontOptions"
             :disabled="loadingFonts"
             :placeholder="loadingFonts ? t('settings.fontConfig.loading') : target.defaultLabel"
             multiple
@@ -289,9 +286,7 @@ const handleSave = async (): Promise<void> => {
             v-else
             class="w-full"
             :model-value="draft[target.key]"
-            :placeholder="
-              target.key === 'lyric' ? target.defaultLabel : t('settings.fontConfig.placeholder')
-            "
+            :placeholder="target.defaultLabel"
             clearable
             @update:model-value="handleManualInput(target.key, $event)"
           />
