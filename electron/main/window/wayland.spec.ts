@@ -313,15 +313,35 @@ it("X11 灵动岛支持左右边缘可视补偿、磁吸贴合、黑滴拉离与
     offsetY: 0,
   });
 
-  // 拉过脱离阈值（> 28px）后弹出为自由浮动
+  // 拉过脱离阈值（> 28px）后弹出为自由浮动，并补偿贴右到居中的布局偏移避免主体跳离光标
   island.moveDynamicIslandWindow(1580, 400);
   expect(island.getDynamicIslandMode()).toBe("floating");
   expect(win.webContents.send).toHaveBeenCalledWith("dynamicIsland:modeChange", "floating");
+  expect(win.setBounds).toHaveBeenLastCalledWith({ x: 1620, y: 400, width: 300, height: 62 });
 
   // 拖到左边缘释放后磁吸到左侧且 setShape 贴左对齐
-  island.moveDynamicIslandWindow(-40, 260);
+  island.moveDynamicIslandWindow(-80, 260);
   island.saveDynamicIslandState();
   expect(island.getDynamicIslandMode()).toBe("snapped-left");
   vi.advanceTimersByTime(520);
   expect(win.setShape).toHaveBeenLastCalledWith([{ x: 0, y: 0, width: 221, height: 62 }]);
+});
+
+it("X11 固定宿主从左右贴边拉离为浮动时，可见主体紧跟光标不发生水平和垂直跳变", async () => {
+  ozone.mockReturnValue("x11");
+  settings["windowStates.dynamicIsland"] = { x: 0, y: 400, mode: "snapped-left" };
+  const island = await import("./dynamicIsland");
+  const win = island.createDynamicIslandWindow();
+  // 宿主 720x218，左侧贴边可见胶囊 220x62（窗口内 x=0..220, y=78..140）
+  island.applyDynamicIslandWidth(720, 218, 220, 62);
+  expect(win.getBounds()).toEqual({ x: 0, y: 291, width: 720, height: 218 });
+
+  // 向右拉出 35px（> 28px 阈值）脱离为浮动：主体应平滑停在 screenX=35, screenY=369，不跳到右侧 250px 外
+  island.moveDynamicIslandWindow(35, 291);
+  expect(island.getDynamicIslandMode()).toBe("floating");
+  expect(win.getBounds()).toEqual({ x: 0, y: 369, width: 720, height: 218 });
+  expect(win.webContents.send).toHaveBeenLastCalledWith(
+    "dynamicIsland:edgePull",
+    expect.objectContaining({ offsetX: -215, offsetY: 0 }),
+  );
 });

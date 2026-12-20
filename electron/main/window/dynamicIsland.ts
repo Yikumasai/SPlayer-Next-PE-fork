@@ -922,8 +922,8 @@ export const moveDynamicIslandWindow = (x: number, y: number): void => {
     dragBaseOffsetY = offsets.offsetY;
     syncIslandRegion();
   }
-  const rawX = Math.round(x) + dragBaseOffsetX;
-  const rawY = Math.round(y) + dragBaseOffsetY;
+  let rawX = Math.round(x) + dragBaseOffsetX;
+  let rawY = Math.round(y) + dragBaseOffsetY;
   // 用窗口中心点找最近显示器，避免跨屏时选错目标屏
   const display = screen.getDisplayNearestPoint({
     x: rawX + Math.round(cachedSize.width / 2),
@@ -957,8 +957,17 @@ export const moveDynamicIslandWindow = (x: number, y: number): void => {
       });
       return;
     }
+    // 侧边贴靠切到浮动时主体会从靠边垂直居中变为水平居中贴顶，需同步补偿窗口坐标避免主体跳离光标
+    const oldLeft = getShapeLeftOffset(visible.width, cachedSize.width);
+    const oldTop = getShapeTopOffset(visible.height, cachedSize.height);
     currentDockMode = "floating";
     sideAnchorCenterY = null;
+    const newLeft = getShapeLeftOffset(visible.width, cachedSize.width);
+    const newTop = getShapeTopOffset(visible.height, cachedSize.height);
+    dragBaseOffsetX += oldLeft - newLeft;
+    dragBaseOffsetY += oldTop - newTop;
+    rawX = Math.round(x) + dragBaseOffsetX;
+    rawY = Math.round(y) + dragBaseOffsetY;
     broadcastMode("floating");
   } else if (currentDockMode === "snapped") {
     const pullDist = rawY - snapY;

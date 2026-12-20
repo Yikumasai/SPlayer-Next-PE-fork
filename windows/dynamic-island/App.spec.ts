@@ -517,4 +517,94 @@ describe("灵动岛悬停交互与控制卡片", () => {
 
     wrapper.unmount();
   });
+
+  it("在展开卡片偏离中心处拖动时立即收起为胶囊并将胶囊重锚定到光标下方", async () => {
+    const { wrapper, move, saveState, resize, emitMode, emitEdgePull } = await mountIsland({
+      expandOnHover: true,
+      showTranslation: false,
+    });
+    emitMode("floating");
+    emitEdgePull({ edge: null, progress: 0, stretch: 0, offsetX: 0, offsetY: 0 });
+    await nextTick();
+
+    // 悬停展开控制卡片（X11 固定宿主 652x218，卡片 340x178，胶囊主体 188x40 居中于 x=232..420, y=0..40）
+    await wrapper.get(".content").trigger("mouseenter");
+    vi.advanceTimersByTime(170);
+    await nextTick();
+    expect(wrapper.find(".expanded-card").exists()).toBe(true);
+
+    const root = wrapper.get<HTMLElement>(".root");
+    root.element.setPointerCapture = vi.fn();
+    root.element.releasePointerCapture = vi.fn();
+
+    // 微小抖动（< 3px）不误触发拖动，也不收起卡片
+    await wrapper.get(".card-lyric").trigger("pointerdown", {
+      button: 0,
+      pointerId: 3,
+      clientX: 480,
+      clientY: 165,
+      screenX: 1000,
+      screenY: 500,
+    });
+    await root.trigger("pointermove", { pointerId: 3, screenX: 1001, screenY: 501 });
+    await nextTick();
+    expect(wrapper.find(".expanded-card").exists()).toBe(true);
+    expect(move).not.toHaveBeenCalled();
+
+    // 产生实际位移后立即收起为胶囊，并把抓取点夹到胶囊内部安全区（x 居中 232..420 内边距 36 -> 384，y 0..40 内边距 14 -> 26）
+    resize.mockClear();
+    await root.trigger("pointermove", { pointerId: 3, screenX: 1020, screenY: 520 });
+    vi.advanceTimersToNextFrame();
+    await nextTick();
+
+    expect(wrapper.find(".expanded-card").exists()).toBe(false);
+    expect(resize).toHaveBeenCalledWith(652, 218, 188, 40);
+    expect(move).toHaveBeenCalledExactlyOnceWith(1020 - 384, 520 - 26);
+    expect(resize).toHaveBeenCalledBefore(move);
+
+    root.element.dispatchEvent(new PointerEvent("pointerup", { pointerId: 3 }));
+    expect(saveState).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it("在底部边缘浮动卡片上拖动时保留主进程基准偏移对齐，胶囊准确落在光标下", async () => {
+    const { wrapper, move, emitMode, emitEdgePull } = await mountIsland({
+      expandOnHover: true,
+      showTranslation: false,
+    });
+    emitMode("floating");
+    // 模拟胶囊停靠在工作区底部时的边缘补偿偏移
+    emitEdgePull({ edge: null, progress: 0, stretch: 0, offsetX: 180, offsetY: 178 });
+    await nextTick();
+
+    await wrapper.get(".content").trigger("mouseenter");
+    vi.advanceTimersByTime(170);
+    await nextTick();
+    expect(wrapper.find(".expanded-card").exists()).toBe(true);
+    // 卡片展开后主进程广播卡片态夹紧后的偏移
+    emitEdgePull({ edge: null, progress: 0, stretch: 0, offsetX: 156, offsetY: 40 });
+    await nextTick();
+
+    const root = wrapper.get<HTMLElement>(".root");
+    root.element.setPointerCapture = vi.fn();
+    root.element.releasePointerCapture = vi.fn();
+
+    // 在卡片左上角按下并拖动
+    await wrapper.get(".card-meta").trigger("pointerdown", {
+      button: 0,
+      pointerId: 5,
+      clientX: 330,
+      clientY: 58,
+      screenX: 1598,
+      screenY: 920,
+    });
+    await root.trigger("pointermove", { pointerId: 5, screenX: 1605, screenY: 920 });
+    vi.advanceTimersToNextFrame();
+    await nextTick();
+
+    // bodyLeft=232, clampedRelX=36, compactBaseOffsetX=180 => offsetX=448
+    // bodyTop=0, clampedRelY=18, compactBaseOffsetY=178 => offsetY=196
+    expect(move).toHaveBeenCalledExactlyOnceWith(1605 - 448, 920 - 196);
+    wrapper.unmount();
+  });
 });

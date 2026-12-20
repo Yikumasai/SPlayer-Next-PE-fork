@@ -98,7 +98,9 @@ const { track, lyric, wordTimed, playing, liked, position, primaryIndex } = useN
   logTag: "dynamic-island",
 });
 const cssDragEnabled = computed(() => isWayland || config.useCSSDrag);
-const { isDragging, onRootPointerDown } = useDragWindow();
+const { isDragging, onRootPointerDown, shiftDragOffset } = useDragWindow({
+  onDragStart: (offsetX, offsetY) => handleExpandedDragStart(offsetX, offsetY),
+});
 
 /* 关闭悬停展开卡片时，悬停在灵动岛中央展示快捷播放/暂停按钮 */
 const showCompactPlayBtn = computed(
@@ -114,6 +116,9 @@ const edgePull = reactive<DynamicIslandEdgePull>({
   offsetX: 0,
   offsetY: 0,
 });
+/** 胶囊态最近一次来自主进程的边缘补偿偏移，供卡片拖拽收起时与主进程基准偏移对齐 */
+let compactOffsetX = 0;
+let compactOffsetY = 0;
 const magneticPulse = ref<"" | "snap-top" | "snap-left" | "snap-right" | "detach">("");
 let magneticPulseTimer: number | null = null;
 let modeInitialized = false;
@@ -626,6 +631,7 @@ let pendingExpandTimer: number | null = null;
 let pendingExpandTargetHeight = 0;
 let pendingCollapseResizeTimer: number | null = null;
 let expandedPreResized = false;
+let collapsedPreResized = false;
 
 /**
  * 取消正在等待扩窗的卡片展开操作
@@ -702,14 +708,23 @@ const beginExpandHandoff = (): void => {
   pendingExpandTimer = window.setTimeout(commitPendingExpand, RESIZE_HANDOFF_MS);
 };
 
-/** 收起时先切换 DOM 回胶囊，留一帧完成绘制后再缩窗，避免旧卡片或错位胶囊闪屏 */
-const beginCollapseHandoff = (): void => {
+/**
+ * 收起控制卡片并同步回胶囊尺寸
+ * @param immediateResize - 是否跳过单帧缓冲立即同步胶囊尺寸（拖动收起时使用）
+ */
+const beginCollapseHandoff = (immediateResize = false): void => {
   if (!isExpanded.value) return;
   syncDisplayLyric();
   const targetPx = measureTarget();
   rawLyricWidth.value = targetPx;
   lyricWidth.value = getLyricSlotWidth(targetPx);
   isExpanded.value = false;
+  if (immediateResize) {
+    cancelPendingCollapseResize();
+    collapsedPreResized = true;
+    resizeWindow(targetPx, true, true);
+    return;
+  }
   if (isWayland || useFixedHostX11) return;
   cancelPendingCollapseResize();
   pendingCollapseResizeTimer = window.setTimeout(() => {
@@ -718,6 +733,123 @@ const beginCollapseHandoff = (): void => {
       resizeWindow(rawLyricWidth.value, true, true);
     }
   }, RESIZE_HANDOFF_MS);
+};
+
+/**
+ * 计算当前停靠模式下胶囊态在主进程中的基准补偿偏移
+ * @param compactVisibleW - 胶囊可见宽度
+ * @param compactVisibleH - 胶囊可见高度
+ * @param compactWinW - 胶囊对应的宿主窗口宽度
+ * @param compactWinH - 胶囊对应的宿主窗口高度
+ * @returns 主进程拖动启动时将读取的基准水平与垂直偏移
+ */
+const getCompactDragBaseOffsets = (
+  compactVisibleW: number,
+  compactVisibleH: number,
+  compactWinW: number,
+  compactWinH: number,
+): { offsetX: number; offsetY: number } => {
+  if (mode.value === "floating") {
+    const maxSide = Math.max(0, Math.round((compactWinW - compactVisibleW) / 2));
+    return {
+      offsetX: Math.max(-maxSide, Math.min(maxSide, compactOffsetX)),
+      offsetY: Math.max(0, Math.min(compactWinH - compactVisibleH, compactOffsetY)),
+    };
+  }
+  if (isSideDocked.value) {
+    const maxVertical = Math.max(0, Math.round((compactWinH - compactVisibleH) / 2));
+    return {
+      offsetX: 0,
+      offsetY: Math.max(-maxVertical, Math.min(maxVertical, compactOffsetY)),
+    };
+  }
+  return { offsetX: 0, offsetY: 0 };
+};
+
+/**
+ * 在展开卡片上开始拖动时立即收起为胶囊，并将抓取点重锚定到胶囊内部安全区域
+ * 避免偏离中心拖动时卡片缩为胶囊后与光标拉出较大距离
+ * @param grabX - 按下时指针在当前窗口内的横坐标
+ * @param grabY - 按下时指针在当前窗口内的纵坐标
+ * @returns 收起为胶囊后的新窗口内抓取偏移；未展开时返回 undefined
+ */
+const handleExpandedDragStart = (
+  grabX: number,
+  grabY: number,
+): { offsetX: number; offsetY: number } | undefined => {
+  if (!isExpanded.value) return undefined;
+  clearHoverTimers();
+
+  const oldWinW = useFixedHostX11 ? x11HostWidth.value : viewportWidth.value;
+  const oldWinH = useFixedHostX11 ? x11HostHeight.value : viewportHeight.value;
+  const oldCardW = cardWidth.value;
+  const oldCardH = cardContentHeight.value;
+  const oldCardLeft =
+    dockEdge.value === "left"
+      ? 0
+      : dockEdge.value === "right"
+        ? Math.max(0, oldWinW - oldCardW)
+        : Math.round((oldWinW - oldCardW) / 2);
+  const oldCardTop = isSideDocked.value
+    ? Math.round((oldWinH - oldCardH) / 2)
+    : notchFusionEnabled.value
+      ? NOTCH_HEIGHT + NOTCH_TOP_FILL
+      : 0;
+  const oldCardVisualLeft = oldCardLeft + (dockEdge.value ? 0 : edgePull.offsetX);
+  const oldCardVisualTop =
+    oldCardTop + (dockEdge.value === "top" || notchFusionEnabled.value ? 0 : edgePull.offsetY);
+
+  syncDisplayLyric();
+  const targetPx = measureTarget();
+  const slotPx = getLyricSlotWidth(targetPx);
+  const compactVisibleW = computeVisibleWidthFor(slotPx, false);
+  const compactVisibleH = computeWindowHeightFor(false);
+  const compactBodyW = Math.max(1, compactVisibleW - earPaddingX.value * 2);
+  const compactBodyH = mainRowHeight.value + (showSubLine.value ? subRowHeight.value : 0);
+  const compactWinW = useFixedHostX11 ? x11HostWidth.value : computeWindowWidthFor(targetPx, false);
+  const compactWinH = useFixedHostX11 ? x11HostHeight.value : compactVisibleH;
+
+  const bodyLeft =
+    dockEdge.value === "left"
+      ? 0
+      : dockEdge.value === "right"
+        ? Math.max(0, compactWinW - compactBodyW)
+        : Math.round((compactWinW - compactBodyW) / 2);
+  const bodyTop = isSideDocked.value
+    ? Math.round((compactWinH - compactBodyH) / 2)
+    : notchFusionEnabled.value
+      ? NOTCH_HEIGHT + NOTCH_TOP_FILL
+      : 0;
+
+  let mappedRelX: number;
+  if (dockEdge.value === "left") {
+    mappedRelX = grabX - oldCardVisualLeft;
+  } else if (dockEdge.value === "right") {
+    mappedRelX = compactBodyW - (oldCardVisualLeft + oldCardW - grabX);
+  } else {
+    mappedRelX = compactBodyW / 2 + (grabX - (oldCardVisualLeft + oldCardW / 2));
+  }
+
+  const mappedRelY = isSideDocked.value
+    ? compactBodyH / 2 + (grabY - (oldCardVisualTop + oldCardH / 2))
+    : grabY - oldCardVisualTop;
+
+  const safePadX = Math.min(36, Math.round(compactBodyW * 0.3));
+  const safePadY = Math.round(compactBodyH * 0.35);
+  const clampedRelX = Math.max(safePadX, Math.min(compactBodyW - safePadX, Math.round(mappedRelX)));
+  const clampedRelY = Math.max(safePadY, Math.min(compactBodyH - safePadY, Math.round(mappedRelY)));
+  const baseOffsets = getCompactDragBaseOffsets(
+    compactVisibleW,
+    compactVisibleH,
+    compactWinW,
+    compactWinH,
+  );
+
+  beginCollapseHandoff(true);
+  return {
+    offsetX: bodyLeft + clampedRelX + baseOffsets.offsetX,
+    offsetY: bodyTop + clampedRelY + baseOffsets.offsetY,
+  };
 };
 
 /** 按当前悬停、拖拽与进度拖动状态调度控制卡片的展开或收起 */
@@ -785,6 +917,10 @@ watch(isExpanded, (expanded) => {
   const targetPx = measureTarget();
   rawLyricWidth.value = targetPx;
   lyricWidth.value = getLyricSlotWidth(targetPx);
+  if (collapsedPreResized) {
+    collapsedPreResized = false;
+    return;
+  }
   if (isWayland || pendingCollapseResizeTimer === null) {
     resizeWindow(targetPx, true, true);
   }
@@ -814,6 +950,14 @@ watch(mode, (next, prev) => {
     else if (prev === "floating" && next === "snapped-left") triggerMagneticPulse("snap-left");
     else if (prev === "floating" && next === "snapped-right") triggerMagneticPulse("snap-right");
     else if (prev !== "floating" && next === "floating") triggerMagneticPulse("detach");
+  }
+  if (
+    isDragging.value &&
+    (prev === "snapped-left" || prev === "snapped-right") &&
+    next === "floating"
+  ) {
+    // 侧边脱离后上下耳翼消失，主体顶边相对可见框上移 edgeEar，补偿拖动抓取纵坐标
+    shiftDragOffset(0, -edgeEar.value);
   }
   if (!isDragging.value) {
     resizeWindow(rawLyricWidth.value, true);
@@ -1338,6 +1482,10 @@ onMounted(async () => {
   unsubEdgePull =
     window.api.dynamicIsland.onEdgePull?.((next) => {
       Object.assign(edgePull, next);
+      if (!isExpanded.value) {
+        compactOffsetX = next.offsetX;
+        compactOffsetY = next.offsetY;
+      }
     }) ?? null;
   // X11 仅在原生拖动区域拦截 DOM 事件时使用主进程的光标位置
   if (!isWayland) {
