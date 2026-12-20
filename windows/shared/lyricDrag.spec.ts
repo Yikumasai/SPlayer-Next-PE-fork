@@ -65,6 +65,7 @@ for (const [name, component, disabled] of [
             IconLucideSettings: true,
             IconLucideUnlock: true,
             IconLucideLock: true,
+            IconLucideGripVertical: true,
             IconLucideX: true,
           },
         },

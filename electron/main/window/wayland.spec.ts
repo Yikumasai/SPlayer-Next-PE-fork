@@ -85,10 +85,15 @@ it("Wayland 灵动岛按浮动模式显示，调整尺寸和保存时不改写�
   win.webContents.emit("did-finish-load");
   expect(win.webContents.send).toHaveBeenCalledWith("dynamicIsland:modeChange", "floating");
   island.applyDynamicIslandSnapCentered(true);
-  island.applyDynamicIslandHeight(60);
-  island.applyDynamicIslandWidth(320);
+  island.applyDynamicIslandHeight(178);
+  island.applyDynamicIslandWidth(340);
+  island.applyDynamicIslandHeight(40);
+  island.applyDynamicIslandWidth(220);
   island.saveDynamicIslandState();
-  expect(win.setSize).toHaveBeenCalledWith(320, 60);
+  expect(win.setMinimumSize).toHaveBeenCalledWith(1, 1);
+  expect(win.setMaximumSize).toHaveBeenLastCalledWith(220, 40);
+  expect(win.setSize).toHaveBeenLastCalledWith(220, 40);
+  expect(win.setMinimumSize).toHaveBeenLastCalledWith(220, 40);
   expect(win.setBounds).not.toHaveBeenCalled();
   expect(save).not.toHaveBeenCalledWith("windowStates.dynamicIsland", expect.anything());
 });

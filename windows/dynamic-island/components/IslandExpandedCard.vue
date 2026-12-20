@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import type { LyricLine } from "lyric-kit";
 import type { Track } from "@shared/types/player";
 import DEFAULT_COVER from "@/assets/images/song.jpg";
+import IslandLyricLine from "./IslandLyricLine.vue";
 import { getNowPlayingPositionMs } from "@windows/shared/composables/useNowPlayingSync";
 
 const props = defineProps<{
@@ -11,6 +13,13 @@ const props = defineProps<{
   position: number;
   showTranslation: boolean;
   cardScale: number;
+  displayLine: LyricLine | null;
+  displayFallback: string;
+  displaySubText: string;
+  showSubLine: boolean;
+  wordByWord: boolean;
+  fontWeight: number;
+  isWayland: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -37,6 +46,12 @@ const durationMs = computed(() => Math.max(0, props.track?.duration ?? 0));
 
 /** 是否允许拖动进度条 */
 const canSeek = computed(() => props.track !== null && durationMs.value > 0);
+
+/** 卡片内歌词主行字号 */
+const lyricFontSize = computed(() => Math.round(13 * props.cardScale));
+
+/** 卡片内歌词副行字号 */
+const subLyricFontSize = computed(() => Math.round(11 * props.cardScale));
 
 /** 当前展示的进度时间（毫秒） */
 const displayPositionMs = computed(() => {
@@ -214,6 +229,14 @@ onBeforeUnmount(() => {
         <div class="card-artist">{{ track ? artistsText : "未在播放" }}</div>
       </div>
       <div class="card-utils no-drag">
+        <div
+          v-if="isWayland"
+          class="util-btn drag-handle no-dblclick"
+          title="拖动灵动岛"
+          @dblclick.stop
+        >
+          <IconLucideGripVertical />
+        </div>
         <button
           type="button"
           class="icon-btn util-btn no-drag"
@@ -232,6 +255,24 @@ onBeforeUnmount(() => {
         >
           <IconLucideX />
         </button>
+      </div>
+    </div>
+
+    <div class="card-lyric">
+      <div class="card-lyric-main">
+        <IslandLyricLine
+          v-if="displayLine"
+          :line="displayLine"
+          :font-size="lyricFontSize"
+          :font-weight="fontWeight"
+          :word-by-word="wordByWord"
+        />
+        <div v-else class="card-lyric-fallback" :style="{ fontSize: `${lyricFontSize}px` }">
+          {{ displayFallback }}
+        </div>
+      </div>
+      <div v-if="showSubLine" class="card-lyric-sub" :style="{ fontSize: `${subLyricFontSize}px` }">
+        {{ displaySubText }}
       </div>
     </div>
 
@@ -321,14 +362,27 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   width: 100%;
   height: 100%;
-  padding: calc(12px * var(--di-card-scale)) calc(14px * var(--di-card-scale));
-  gap: calc(8px * var(--di-card-scale));
+  padding: calc(11px * var(--di-card-scale)) calc(14px * var(--di-card-scale));
+  gap: calc(6px * var(--di-card-scale));
   box-sizing: border-box;
   user-select: none;
 }
 
 .no-drag {
   -webkit-app-region: no-drag;
+}
+
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  cursor: grab;
+  -webkit-app-region: drag;
+}
+
+.drag-handle:hover {
+  background: color-mix(in srgb, var(--di-played) 16%, transparent);
 }
 
 .card-top {
@@ -340,11 +394,11 @@ onBeforeUnmount(() => {
 
 .card-cover {
   flex: 0 0 auto;
-  width: calc(44px * var(--di-card-scale));
-  height: calc(44px * var(--di-card-scale));
+  width: calc(40px * var(--di-card-scale));
+  height: calc(40px * var(--di-card-scale));
   padding: 0;
   border: 0;
-  border-radius: calc(10px * var(--di-card-scale));
+  border-radius: calc(9px * var(--di-card-scale));
   overflow: hidden;
   background: rgba(255, 255, 255, 0.08);
   cursor: pointer;
@@ -400,6 +454,45 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: calc(2px * var(--di-card-scale));
   align-self: flex-start;
+}
+
+.card-lyric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: calc(4px * var(--di-card-scale)) calc(8px * var(--di-card-scale));
+  border-radius: calc(8px * var(--di-card-scale));
+  background: color-mix(in srgb, var(--di-played) 8%, transparent);
+}
+
+.card-lyric-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.card-lyric-fallback {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--di-played);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-lyric-sub {
+  max-width: 100%;
+  min-height: 1.2em;
+  margin-top: calc(1px * var(--di-card-scale));
+  overflow: hidden;
+  color: var(--di-played);
+  opacity: 0.65;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .card-progress {
@@ -526,8 +619,8 @@ onBeforeUnmount(() => {
 }
 
 .side-btn {
-  width: calc(30px * var(--di-card-scale));
-  height: calc(30px * var(--di-card-scale));
+  width: calc(28px * var(--di-card-scale));
+  height: calc(28px * var(--di-card-scale));
   color: var(--di-unplayed);
 }
 
@@ -549,23 +642,23 @@ onBeforeUnmount(() => {
 }
 
 .side-btn :deep(svg) {
+  width: calc(15px * var(--di-card-scale));
+  height: calc(15px * var(--di-card-scale));
+}
+
+.nav-btn {
+  width: calc(30px * var(--di-card-scale));
+  height: calc(30px * var(--di-card-scale));
+}
+
+.nav-btn :deep(svg) {
   width: calc(16px * var(--di-card-scale));
   height: calc(16px * var(--di-card-scale));
 }
 
-.nav-btn {
-  width: calc(32px * var(--di-card-scale));
-  height: calc(32px * var(--di-card-scale));
-}
-
-.nav-btn :deep(svg) {
-  width: calc(17px * var(--di-card-scale));
-  height: calc(17px * var(--di-card-scale));
-}
-
 .play-btn {
-  width: calc(36px * var(--di-card-scale));
-  height: calc(36px * var(--di-card-scale));
+  width: calc(34px * var(--di-card-scale));
+  height: calc(34px * var(--di-card-scale));
   background: color-mix(in srgb, var(--di-played) 20%, transparent);
 }
 
@@ -574,8 +667,8 @@ onBeforeUnmount(() => {
 }
 
 .play-btn :deep(svg) {
-  width: calc(18px * var(--di-card-scale));
-  height: calc(18px * var(--di-card-scale));
+  width: calc(17px * var(--di-card-scale));
+  height: calc(17px * var(--di-card-scale));
 }
 
 .play-icon {

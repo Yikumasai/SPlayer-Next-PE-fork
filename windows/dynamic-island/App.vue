@@ -40,7 +40,9 @@ const MAX_WINDOW_WIDTH = 620;
 const MAX_WINDOW_WIDTH_RATIO = 0.55;
 const MIN_LYRIC_SCALE = 0.78;
 const CARD_BASE_WIDTH = 340;
-const CARD_BASE_HEIGHT = 148;
+const CARD_BASE_HEIGHT = 178;
+const CARD_SUBLINE_EXTRA = 18;
+const WAYLAND_GRIP_WIDTH = 16;
 const HOVER_EXPAND_DELAY_MS = 160;
 const HOVER_COLLAPSE_DELAY_MS = 180;
 
@@ -59,7 +61,12 @@ const padX = computed(() => Math.round(mainRowHeight.value * 0.4));
 const gap = computed(() => Math.round(mainRowHeight.value * 0.25));
 const coverSize = computed(() => Math.round(mainRowHeight.value * 0.65));
 const coverRadius = computed(() => Math.max(6, Math.round(coverSize.value * 0.35)));
-const compactBtnSize = computed(() => Math.max(20, Math.round(mainRowHeight.value * 0.65)));
+const compactBtnSize = computed(() =>
+  Math.min(
+    Math.max(16, mainRowHeight.value - 4),
+    Math.max(22, Math.round(mainRowHeight.value * 0.72)),
+  ),
+);
 const fontSize = computed(() => Math.max(13, Math.round(mainRowHeight.value * 0.5)));
 const snapRadius = computed(() => Math.round(mainRowHeight.value * 0.6));
 const shapeBottomRadius = computed(() =>
@@ -69,7 +76,6 @@ const shapeBottomRadius = computed(() =>
 /* 展开卡片尺寸：缩放范围柔和收敛，保证极小或极大缩放下都易点易读 */
 const cardScale = computed(() => Math.min(1.25, Math.max(0.9, 0.7 + config.scale * 0.3)));
 const cardRadius = computed(() => Math.round(20 * cardScale.value));
-const cardContentHeight = computed(() => Math.round(CARD_BASE_HEIGHT * cardScale.value));
 
 /* 副行尺寸 */
 const subFontSize = computed(() => Math.max(11, Math.round(fontSize.value * 0.65)));
@@ -82,7 +88,7 @@ const { track, lyric, wordTimed, playing, liked, position, primaryIndex } = useN
 const cssDragEnabled = computed(() => isWayland || config.useCSSDrag);
 const { isDragging, onRootPointerDown } = useDragWindow();
 
-/* 关闭悬停展开卡片时，悬停在紧凑态右侧展示快捷播放/暂停按钮 */
+/* 关闭悬停展开卡片时，悬停在灵动岛中央展示快捷播放/暂停按钮 */
 const showCompactPlayBtn = computed(
   () => !config.expandOnHover && hovering.value && !isDragging.value && !isExpanded.value,
 );
@@ -132,6 +138,10 @@ const displaySubText = ref("");
 
 /* 副行是否出现 */
 const showSubLine = computed(() => config.doubleLine || displaySubText.value !== "");
+
+const cardContentHeight = computed(() =>
+  Math.round((CARD_BASE_HEIGHT + (showSubLine.value ? CARD_SUBLINE_EXTRA : 0)) * cardScale.value),
+);
 
 const contentHeight = computed(() =>
   isExpanded.value
@@ -191,10 +201,7 @@ const getRendererWindowLimit = (): number =>
 
 const fixedContentWidth = computed(
   () =>
-    padX.value * 2 +
-    coverSize.value +
-    gap.value +
-    (showCompactPlayBtn.value ? compactBtnSize.value + gap.value : 0),
+    padX.value * 2 + coverSize.value + gap.value + (isWayland ? WAYLAND_GRIP_WIDTH + gap.value : 0),
 );
 const shapeExtraWidth = computed(() => (notchFusionEnabled.value ? SHAPE_SIDE_OVERHANG * 2 : 0));
 
@@ -454,15 +461,11 @@ watch(isExpanded, (expanded) => {
   lyricOpacity.value = 1;
   phase = "idle";
   if (expanded) {
+    syncDisplayLyric();
     resizeWindow(rawLyricWidth.value);
     return;
   }
   syncDisplayLyric();
-  applyMeasuredWidth(measureTarget());
-});
-
-watch(showCompactPlayBtn, () => {
-  if (isExpanded.value || phase === "shrinking") return;
   applyMeasuredWidth(measureTarget());
 });
 
@@ -626,6 +629,7 @@ const rootStyle = computed(() => ({
   "--di-side-overhang": `${notchFusionEnabled.value ? SHAPE_SIDE_OVERHANG : 0}px`,
   "--di-row": `${mainRowHeight.value}px`,
   "--di-content-height": `${contentHeight.value}px`,
+  "--di-window-height": `${windowHeight.value}px`,
   "--di-notch": `${NOTCH_HEIGHT}px`,
   "--di-shape-width": `${shapeWidth.value}px`,
   "--di-fusion-content-width": `${Math.max(1, shapeWidth.value - SHAPE_SIDE_OVERHANG * 2)}px`,
@@ -833,7 +837,15 @@ onBeforeUnmount(() => {
     >
       <path :d="notchPath" fill="var(--di-bg)" />
     </svg>
-    <div class="content" :class="{ 'is-expanded': isExpanded }">
+    <div
+      class="content"
+      :class="{
+        'is-expanded': isExpanded,
+        'has-compact-control': showCompactPlayBtn,
+        'wayland-interactive': isWayland,
+      }"
+      @mouseenter="onRootMouseEnter"
+    >
       <IslandExpandedCard
         v-if="isExpanded"
         :track="track"
@@ -843,6 +855,13 @@ onBeforeUnmount(() => {
         :position="position"
         :show-translation="config.showTranslation"
         :card-scale="cardScale"
+        :display-line="displayLine"
+        :display-fallback="displayFallback"
+        :display-sub-text="displaySubText"
+        :show-sub-line="showSubLine"
+        :word-by-word="config.wordByWord && wordTimed"
+        :font-weight="config.fontWeight"
+        :is-wayland="isWayland"
         @focus-main="focusMainWindow"
         @toggle-play="togglePlay"
         @prev="playPrev"
@@ -855,7 +874,7 @@ onBeforeUnmount(() => {
         @seeking-change="isSeekingCard = $event"
       />
       <template v-else>
-        <div class="cover" :class="{ 'no-drag': isWayland }">
+        <div class="cover">
           <img
             :src="track?.cover || DEFAULT_COVER"
             alt="cover"
@@ -899,6 +918,14 @@ onBeforeUnmount(() => {
             </Transition>
           </div>
         </div>
+        <div
+          v-if="isWayland"
+          class="wayland-drag-handle no-dblclick"
+          title="拖动灵动岛"
+          @dblclick.stop
+        >
+          <IconLucideGripVertical />
+        </div>
         <button
           v-if="showCompactPlayBtn"
           type="button"
@@ -918,7 +945,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .root {
   position: relative;
-  height: 100%;
+  align-self: flex-start;
   overflow: hidden;
   box-sizing: border-box;
   cursor: move;
@@ -936,9 +963,11 @@ onBeforeUnmount(() => {
 }
 .root.is-notch-fusion {
   width: 100%;
+  height: var(--di-window-height);
 }
 .root:not(.is-notch-fusion) {
   width: fit-content;
+  height: var(--di-content-height);
   background: var(--di-bg);
 }
 .root.is-snapped {
@@ -1008,9 +1037,17 @@ onBeforeUnmount(() => {
   padding: 0 var(--di-padx);
   box-sizing: border-box;
 }
+/* 原生 Wayland 下整条内容区接收鼠标悬停与点击，避免光标移离封面后丢失悬停 */
+.content.wayland-interactive {
+  -webkit-app-region: no-drag;
+  cursor: default;
+}
 .content.is-expanded {
   gap: 0;
   padding: 0;
+}
+.content.has-compact-control .lyric-scale {
+  opacity: 0.22;
 }
 .root:not(.is-notch-fusion) .content {
   width: fit-content;
@@ -1048,29 +1085,54 @@ onBeforeUnmount(() => {
   user-select: none;
   pointer-events: none;
 }
-.compact-play-btn {
+.wayland-drag-handle {
   flex: 0 0 auto;
+  width: 16px;
+  height: var(--di-cover);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--di-unplayed);
+  opacity: 0.45;
+  cursor: grab;
+  -webkit-app-region: drag;
+  transition: opacity 0.15s ease;
+}
+.wayland-drag-handle:hover {
+  opacity: 0.9;
+}
+.wayland-drag-handle :deep(svg) {
+  width: 13px;
+  height: 13px;
+}
+.compact-play-btn {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
   width: var(--di-compact-btn);
   height: var(--di-compact-btn);
+  transform: translate(-50%, -50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   margin: 0;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--di-played) 24%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--di-played) 18%, transparent);
+  background: color-mix(in srgb, var(--di-bg) 72%, var(--di-played) 28%);
   color: var(--di-played);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   cursor: pointer;
   transition:
     background-color 0.15s ease,
     transform 0.15s ease;
 }
 .compact-play-btn:hover {
-  background: color-mix(in srgb, var(--di-played) 30%, transparent);
+  background: color-mix(in srgb, var(--di-bg) 58%, var(--di-played) 42%);
 }
 .compact-play-btn:active {
-  transform: scale(0.92);
+  transform: translate(-50%, -50%) scale(0.92);
 }
 .compact-play-btn :deep(svg) {
   width: 56%;
@@ -1106,6 +1168,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   min-width: 0;
   transform-origin: center center;
+  transition: opacity 0.18s ease;
 }
 .lyric-content {
   width: 100%;

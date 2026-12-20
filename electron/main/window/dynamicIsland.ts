@@ -30,8 +30,8 @@ const NOTCH_TOP_OFFSET = 0;
 const NOTCH_TOP_FILL = 3;
 /** 高度安全边界：渲染端上报值受这里 clamp，避免极端值导致窗口异常 */
 const MIN_HEIGHT = 14;
-/** 高度上限：覆盖 200% 缩放悬停控制卡片与 macOS 刘海融合余量 */
-const MAX_HEIGHT = 280;
+/** 高度上限：覆盖 200% 缩放悬停控制卡片（含歌词行）与 macOS 刘海融合余量 */
+const MAX_HEIGHT = 320;
 /** 宽度上限：允许从真实刘海向两侧扩展，但避免长歌词撑成横条 */
 const MAX_WIDTH = 620;
 /** 宽度相对屏幕上限 */
@@ -295,6 +295,19 @@ export const applyDynamicIslandNotchFusion = (enabled: boolean): void => {
 };
 
 /**
+ * 在原生 Wayland 下同步窗口尺寸与 min/max 约束，避免非可缩放窗口放大后无法回缩
+ * @param win - 灵动岛窗口实例
+ * @param width - 目标宽度
+ * @param height - 目标高度
+ */
+const applyWaylandSize = (win: BrowserWindow, width: number, height: number): void => {
+  win.setMinimumSize(1, 1);
+  win.setMaximumSize(width, height);
+  win.setSize(width, height);
+  win.setMinimumSize(width, height);
+};
+
+/**
  * 更新窗口高度，原生 Wayland 保留桌面环境管理的位置
  * @param height - 渲染端计算的最终高度
  */
@@ -305,7 +318,7 @@ export const applyDynamicIslandHeight = (height: number): void => {
   cachedSize.height = h;
   const saved = store.get("windowStates.dynamicIsland");
   if (isWayland) {
-    win.setSize(cachedSize.width, h);
+    applyWaylandSize(win, cachedSize.width, h);
   } else if (saved.mode === "snapped") {
     const pos = computeSnappedPos();
     win.setBounds({ x: pos.x, y: pos.y, width: cachedSize.width, height: h });
@@ -333,7 +346,7 @@ export const applyDynamicIslandWidth = (width: number): void => {
   cachedSize.width = newWidth;
   const saved = store.get("windowStates.dynamicIsland");
   if (isWayland) {
-    win.setSize(newWidth, cachedSize.height);
+    applyWaylandSize(win, newWidth, cachedSize.height);
   } else if (saved.mode === "snapped") {
     const pos = computeSnappedPos(display);
     win.setBounds({ x: pos.x, y: pos.y, width: newWidth, height: cachedSize.height });

@@ -1,16 +1,12 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LyricLine } from "lyric-kit";
 import type { Track } from "@shared/types/player";
 import DynamicIsland from "./App.vue";
 
-const syncState = vi.hoisted(() => ({
-  track: null as Track | null,
-  playing: false,
-  liked: false,
-  position: 60_000,
-}));
-
 const trackRef = ref<Track | null>(null);
+const lyricRef = shallowRef<LyricLine[]>([]);
+const primaryIndexRef = ref(-1);
 const playingRef = ref(false);
 const likedRef = ref(false);
 const positionRef = ref(60_000);
@@ -21,12 +17,12 @@ vi.mock("@windows/shared/composables/useNowPlayingSync", () => ({
   getNowPlayingCurrentMs: () => positionRef.value,
   useNowPlayingSync: () => ({
     track: trackRef,
-    lyric: shallowRef([]),
+    lyric: lyricRef,
     wordTimed: ref(false),
     playing: playingRef,
     liked: likedRef,
     position: positionRef,
-    primaryIndex: ref(-1),
+    primaryIndex: primaryIndexRef,
   }),
 }));
 
@@ -40,6 +36,16 @@ const sampleTrack: Track = {
   source: "local",
 };
 
+const sampleLyricLine: LyricLine = {
+  words: [{ startTime: 50_000, endTime: 65_000, word: "사실은 널 사랑해" }],
+  translatedLyric: "其实我爱你",
+  romanLyric: "",
+  startTime: 50_000,
+  endTime: 65_000,
+  isBG: false,
+  isDuet: false,
+};
+
 const iconStubs = {
   IconLucideHeart: true,
   IconLucideSkipBack: true,
@@ -47,6 +53,7 @@ const iconStubs = {
   IconLucidePause: true,
   IconLucideSkipForward: true,
   IconLucideCaptions: true,
+  IconLucideGripVertical: true,
   IconLucideSettings: true,
   IconLucideX: true,
 };
@@ -55,9 +62,14 @@ const iconStubs = {
  * 挂载灵动岛测试实例并返回关键 mock 接口
  * @param options - 初始配置与运行环境选项
  */
-const mountIsland = async (options?: { expandOnHover?: boolean; isWayland?: boolean }) => {
+const mountIsland = async (options?: {
+  expandOnHover?: boolean;
+  isWayland?: boolean;
+  showTranslation?: boolean;
+}) => {
   const expandOnHover = options?.expandOnHover ?? true;
   const isWayland = options?.isWayland ?? false;
+  const showTranslation = options?.showTranslation ?? false;
   let cursorCallback: ((inside: boolean) => void) | null = null;
   let configCallback: ((next: Record<string, unknown>) => void) | null = null;
 
@@ -80,7 +92,7 @@ const mountIsland = async (options?: { expandOnHover?: boolean; isWayland?: bool
       get: vi.fn().mockResolvedValue({
         expandOnHover,
         scale: 1,
-        showTranslation: false,
+        showTranslation,
         useCSSDrag: false,
       }),
       set: setConfig,
@@ -138,8 +150,9 @@ const mountIsland = async (options?: { expandOnHover?: boolean; isWayland?: bool
 
 beforeEach(() => {
   vi.useFakeTimers();
-  syncState.track = sampleTrack;
   trackRef.value = sampleTrack;
+  lyricRef.value = [sampleLyricLine];
+  primaryIndexRef.value = 0;
   playingRef.value = true;
   likedRef.value = false;
   positionRef.value = 60_000;
@@ -153,7 +166,7 @@ afterEach(() => {
 });
 
 describe("灵动岛悬停交互与控制卡片", () => {
-  it("开启悬停展开卡片时，悬停展开完整播控卡片并支持全部快捷操作", async () => {
+  it("开启悬停展开卡片时，展开后展示实时歌词与完整播控，收起后恢复紧凑高度", async () => {
     const {
       wrapper,
       dispatch,
@@ -163,13 +176,12 @@ describe("灵动岛悬停交互与控制卡片", () => {
       setConfig,
       setHeight,
       emitCursor,
-    } = await mountIsland({ expandOnHover: true });
+    } = await mountIsland({ expandOnHover: true, showTranslation: true });
 
     expect(wrapper.find(".expanded-card").exists()).toBe(false);
 
     emitCursor(true);
     await nextTick();
-    // 悬停防误触延迟未到前不立即展开
     expect(wrapper.find(".expanded-card").exists()).toBe(false);
 
     vi.advanceTimersByTime(170);
@@ -177,9 +189,10 @@ describe("灵动岛悬停交互与控制卡片", () => {
     expect(wrapper.find(".expanded-card").exists()).toBe(true);
     expect(wrapper.get(".card-title").text()).toBe("夜曲");
     expect(wrapper.get(".card-artist").text()).toBe("周杰伦");
-    expect(setHeight).toHaveBeenLastCalledWith(148);
+    expect(wrapper.get(".card-lyric").text()).toContain("사실은 널 사랑해");
+    expect(wrapper.get(".card-lyric-sub").text()).toBe("其实我爱你");
+    expect(setHeight).toHaveBeenLastCalledWith(196);
 
-    // 播放/暂停、切歌、喜欢、翻译、封面唤起主窗口、设置、关闭
     await wrapper.get(".play-btn").trigger("click");
     expect(dispatch).toHaveBeenCalledWith("pause");
 
@@ -198,7 +211,7 @@ describe("灵动岛悬停交互与控制卡片", () => {
     await sideBtns[0].trigger("click");
     expect(dispatch).toHaveBeenCalledWith("toggleLike");
     await sideBtns[1].trigger("click");
-    expect(setConfig).toHaveBeenCalledWith("dynamicIsland.showTranslation", true);
+    expect(setConfig).toHaveBeenCalledWith("dynamicIsland.showTranslation", false);
 
     await wrapper.get(".card-cover").trigger("click");
     expect(focusMainWindow).toHaveBeenCalledTimes(1);
@@ -209,7 +222,7 @@ describe("灵动岛悬停交互与控制卡片", () => {
     await utilBtns[1].trigger("click");
     expect(closeDynamicIsland).toHaveBeenCalledTimes(1);
 
-    // 进度条点击/拖拽跳转，并在拖动期间保持卡片不收起
+    // 进度条拖动期间锁定卡片不收起
     const slider = wrapper.get(".progress-hit");
     vi.spyOn(slider.element, "getBoundingClientRect").mockReturnValue({
       left: 0,
@@ -231,15 +244,16 @@ describe("灵动岛悬停交互与控制卡片", () => {
     await slider.trigger("pointerup", { button: 0, clientX: 100, pointerId: 1 });
     expect(dispatch).toHaveBeenCalledWith("seekTo", { position: 113_000 });
 
-    // 松开后鼠标已离开，延迟收起
+    // 松开后延迟收起，并恢复紧凑高度
     vi.advanceTimersByTime(200);
     await nextTick();
     expect(wrapper.find(".expanded-card").exists()).toBe(false);
+    expect(setHeight).toHaveBeenLastCalledWith(56);
 
     wrapper.unmount();
   });
 
-  it("关闭悬停展开卡片时，仅在悬停时显示紧凑播放/暂停按钮", async () => {
+  it("关闭悬停展开卡片时，悬停整条灵动岛居中显示播放/暂停按钮", async () => {
     const { wrapper, dispatch, emitCursor, emitConfig } = await mountIsland({
       expandOnHover: false,
     });
@@ -251,6 +265,7 @@ describe("灵动岛悬停交互与控制卡片", () => {
     vi.advanceTimersByTime(300);
     await nextTick();
     expect(wrapper.find(".expanded-card").exists()).toBe(false);
+    expect(wrapper.get(".content").classes("has-compact-control")).toBe(true);
     expect(wrapper.find(".compact-play-btn").exists()).toBe(true);
 
     await wrapper.get(".compact-play-btn").trigger("click");
@@ -263,7 +278,7 @@ describe("灵动岛悬停交互与控制卡片", () => {
     await nextTick();
     expect(wrapper.find(".expanded-card").exists()).toBe(true);
 
-    // 再切回关闭，立即收起并恢复紧凑按钮
+    // 再切回关闭，立即收起并恢复居中紧凑按钮
     emitConfig({ expandOnHover: false });
     await nextTick();
     expect(wrapper.find(".expanded-card").exists()).toBe(false);
@@ -276,14 +291,18 @@ describe("灵动岛悬停交互与控制卡片", () => {
     wrapper.unmount();
   });
 
-  it("支持双击非控件区唤起主窗口、右键菜单以及 Wayland DOM 悬停", async () => {
+  it("原生 Wayland 下整条内容区响应悬停并保留独立拖动手柄、双击唤起和右键菜单", async () => {
     const { wrapper, focusMainWindow, showContextMenu } = await mountIsland({
       expandOnHover: false,
       isWayland: true,
     });
 
     const root = wrapper.get(".root");
-    await root.trigger("mouseenter");
+    const content = wrapper.get(".content");
+    expect(content.classes("wayland-interactive")).toBe(true);
+    expect(wrapper.find(".wayland-drag-handle").exists()).toBe(true);
+
+    await content.trigger("mouseenter");
     await nextTick();
     expect(wrapper.find(".compact-play-btn").exists()).toBe(true);
 
