@@ -154,6 +154,8 @@ export type DynamicIslandTransition = "bounce" | "smooth";
 
 /** 灵动岛歌词配置 */
 export interface DynamicIslandSettings {
+  /** 悬停时展开控制卡片 */
+  expandOnHover: boolean;
   /** 缩放比例（0.5 ~ 2.0），1 = 100%；实际窗口高度由渲染端按基准高度 × 缩放算出 */
   scale: number;
   /** 字重 */
@@ -176,8 +178,6 @@ export interface DynamicIslandSettings {
   snapCentered: boolean;
   /** macOS 刘海融合 */
   notchFusion: boolean;
-  /** 非遮挡模式 */
-  nonOcclusive: boolean;
   /** 总是双行 */
   doubleLine: boolean;
   /** 显示翻译 */

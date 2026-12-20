@@ -64,6 +64,7 @@ export const defaultSystemConfig: SystemConfig = {
     useCSSDrag: false,
   },
   dynamicIsland: {
+    expandOnHover: true,
     scale: 1,
     fontWeight: 500,
     fontFamily: "",
@@ -75,7 +76,6 @@ export const defaultSystemConfig: SystemConfig = {
     alwaysOnTop: true,
     snapCentered: true,
     notchFusion: false,
-    nonOcclusive: false,
     doubleLine: false,
     showTranslation: false,
     useCSSDrag: false,

@@ -1686,6 +1686,10 @@
       "label": "开启灵动岛",
       "description": "在屏幕顶部显示一个简洁的悬浮歌词窗口，可拖离至任意位置"
     },
+    "dynamicIslandExpandOnHover": {
+      "label": "悬停展开控制卡片",
+      "description": "鼠标悬停时展开完整播放控制卡片；关闭后仅在悬停时显示快捷播放/暂停按钮"
+    },
     "dynamicIslandScale": {
       "label": "缩放比例",
       "description": "窗口高度与字号同步缩放，100% 为默认大小"
@@ -1735,10 +1739,6 @@
     "dynamicIslandSnapCentered": {
       "label": "吸附时居中",
       "description": "关闭后吸附到顶部时保留拖动到的水平位置"
-    },
-    "dynamicIslandNonOcclusive": {
-      "label": "非遮挡模式",
-      "description": "鼠标穿透窗口，移动灵动岛前请先关闭。系统支持时，悬停会隐藏内容"
     },
     "dynamicIslandUseCSSDrag": {
       "label": "使用 CSS 拖拽",

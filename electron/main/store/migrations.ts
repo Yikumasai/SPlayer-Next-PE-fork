@@ -50,4 +50,16 @@ export const migrations: Migration[] = [
       }
     },
   },
+  {
+    // 移除已下线的灵动岛非遮挡模式旧字段
+    version: 4,
+    migrate: (data) => {
+      const dynamicIsland = data.dynamicIsland as typeof data.dynamicIsland & {
+        nonOcclusive?: boolean;
+      };
+      if ("nonOcclusive" in dynamicIsland) {
+        delete dynamicIsland.nonOcclusive;
+      }
+    },
+  },
 ];

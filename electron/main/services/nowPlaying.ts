@@ -233,6 +233,7 @@ export const snapshot = (): NowPlayingSnapshot => ({
   playing,
   state: playState,
   speed: playSpeed,
+  liked: currentLiked,
   lyricOffsetMs: currentLyricOffsetMs,
   // 用 position 的成立时刻，接收端据此补偿其过期时长
   sendTimestamp: lastPositionAt || Date.now(),

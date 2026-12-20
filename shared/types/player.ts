@@ -513,7 +513,7 @@ export interface PlayerApi {
   /** 同步当前歌曲喜欢状态到托盘 */
   syncLikeState: (liked: boolean) => void;
   /** 广播播放控制事件 */
-  dispatch: (type: string) => void;
+  dispatch: (type: string, data?: unknown) => void;
   /**
    * 回传主进程请求的队列分页
    * @param requestId - 队列查询标识

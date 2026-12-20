@@ -17,6 +17,11 @@ interface MainMessages {
   closeDynamicIsland: string;
   openTaskbarLyric: string;
   closeTaskbarLyric: string;
+  openMainWindow: string;
+  openSettings: string;
+  expandOnHover: string;
+  showTranslation: string;
+  doubleLine: string;
   loginNetease: string;
   quit: string;
 }
@@ -39,6 +44,11 @@ const messages: Record<LocaleCode, MainMessages> = {
     closeDynamicIsland: "关闭灵动岛",
     openTaskbarLyric: "开启任务栏歌词",
     closeTaskbarLyric: "关闭任务栏歌词",
+    openMainWindow: "打开主窗口",
+    openSettings: "灵动岛设置",
+    expandOnHover: "悬停展开控制卡片",
+    showTranslation: "显示翻译",
+    doubleLine: "总是显示双行",
     loginNetease: "登录 NCM",
     quit: "退出",
   },
@@ -59,6 +69,11 @@ const messages: Record<LocaleCode, MainMessages> = {
     closeDynamicIsland: "Close Dynamic Island",
     openTaskbarLyric: "Open Taskbar Lyric",
     closeTaskbarLyric: "Close Taskbar Lyric",
+    openMainWindow: "Open Main Window",
+    openSettings: "Dynamic Island Settings",
+    expandOnHover: "Expand Control Card on Hover",
+    showTranslation: "Show Translation",
+    doubleLine: "Always Two Lines",
     loginNetease: "Log in to NCM",
     quit: "Quit",
   },

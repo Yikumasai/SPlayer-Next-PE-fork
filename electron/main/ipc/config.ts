@@ -29,7 +29,6 @@ import {
   applyDynamicIslandAlwaysOnTop,
   applyDynamicIslandSnapCentered,
   applyDynamicIslandNotchFusion,
-  applyDynamicIslandNonOcclusive,
   applyTaskbarLyricLayout,
 } from "@main/window";
 import { broadcast } from "@main/utils/broadcast";
@@ -137,9 +136,6 @@ const applyConfigChange = async (
     case "dynamicIsland.notchFusion":
       applyDynamicIslandNotchFusion(value as boolean);
       break;
-    case "dynamicIsland.nonOcclusive":
-      applyDynamicIslandNonOcclusive(value as boolean);
-      break;
     case "taskbarLyric.position":
     case "taskbarLyric.autoMaxWidth":
     case "taskbarLyric.autoAdjustOccupiedSpace":
@@ -192,7 +188,6 @@ const applyAllConfigChanges = async (): Promise<void> => {
     "dynamicIsland.alwaysOnTop",
     "dynamicIsland.snapCentered",
     "dynamicIsland.notchFusion",
-    "dynamicIsland.nonOcclusive",
     "taskbarLyric.position",
     "system.networkProxy",
   ];

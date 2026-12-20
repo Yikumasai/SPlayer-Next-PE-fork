@@ -44,7 +44,6 @@ export {
   applyDynamicIslandWidth,
   applyDynamicIslandSnapCentered,
   applyDynamicIslandNotchFusion,
-  applyDynamicIslandNonOcclusive,
   moveDynamicIslandWindow,
   saveDynamicIslandState,
 } from "./dynamicIsland";

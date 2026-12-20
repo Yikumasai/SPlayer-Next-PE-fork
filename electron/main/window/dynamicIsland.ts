@@ -30,8 +30,8 @@ const NOTCH_TOP_OFFSET = 0;
 const NOTCH_TOP_FILL = 3;
 /** 高度安全边界：渲染端上报值受这里 clamp，避免极端值导致窗口异常 */
 const MIN_HEIGHT = 14;
-/** 高度上限：覆盖 200% 缩放主行（80px）+ 后续双行副行余量，留足安全空间 */
-const MAX_HEIGHT = 200;
+/** 高度上限：覆盖 200% 缩放悬停控制卡片与 macOS 刘海融合余量 */
+const MAX_HEIGHT = 280;
 /** 宽度上限：允许从真实刘海向两侧扩展，但避免长歌词撑成横条 */
 const MAX_WIDTH = 620;
 /** 宽度相对屏幕上限 */
@@ -41,7 +41,7 @@ const SNAP_THRESHOLD = 8;
 /** 初始宽度（渲染端上报实际宽度前的占位） */
 const INITIAL_WIDTH = 200;
 /** 光标位置轮询间隔（ms） */
-const CURSOR_POLL_MS = 150;
+const CURSOR_POLL_MS = 100;
 
 /**
  * 权威尺寸缓存
@@ -195,7 +195,7 @@ const isCursorInsideBounds = (): boolean => {
   );
 };
 
-/** 仅在支持全局光标坐标时轮询非遮挡区域 */
+/** 仅在支持全局光标坐标时轮询光标是否位于灵动岛内 */
 const startCursorPolling = (): void => {
   if (isWayland || cursorPollTimer) return;
   lastCursorInside = isCursorInsideBounds();
@@ -222,21 +222,6 @@ const stopCursorPolling = (): void => {
   if (lastCursorInside) {
     lastCursorInside = false;
     dynamicIslandWindow?.webContents.send("dynamicIsland:cursorInside", false);
-  }
-};
-
-/**
- * 应用非遮挡模式：开启后鼠标点击穿透窗口，并启动光标位置轮询
- * 渲染端据此在悬停时把内容渐隐为透明
- */
-export const applyDynamicIslandNonOcclusive = (enabled: boolean): void => {
-  const win = getDynamicIslandWindow();
-  if (!win) return;
-  win.setIgnoreMouseEvents(enabled, { forward: true });
-  if (enabled) {
-    startCursorPolling();
-  } else {
-    stopCursorPolling();
   }
 };
 
@@ -588,10 +573,7 @@ export const createDynamicIslandWindow = (): BrowserWindow => {
     if (!dynamicIslandWindow) return;
     dynamicIslandWindow.show();
     dynamicIslandWindow.setAlwaysOnTop(config.alwaysOnTop, "screen-saver");
-    if (config.nonOcclusive) {
-      dynamicIslandWindow.setIgnoreMouseEvents(true, { forward: true });
-      startCursorPolling();
-    }
+    startCursorPolling();
   });
 
   setTrayDynamicIsland(true);

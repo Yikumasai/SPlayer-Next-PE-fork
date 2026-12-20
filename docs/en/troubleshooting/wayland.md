@@ -72,7 +72,7 @@ window-rule {
 }
 ```
 
-On native Wayland the desktop environment handles dragging automatically. In **Settings → External Lyrics**, turn off **Lock Window** for desktop lyrics or **Non-Occlusive Mode** for the island. Drag the lyric text or the island. The top toolbar on desktop lyrics remains available for its buttons.
+On native Wayland the desktop environment handles dragging automatically. In **Settings → External Lyrics**, turn off **Lock Window** for desktop lyrics, then drag the lyric text or the island. The top toolbar on desktop lyrics remains available for its buttons.
 
 The compositor chooses the initial position and the island opens in floating mode. Use Xwayland for snapping and position memory. If dragging is restricted, try the compositor's window move shortcut, such as Meta + left mouse button in KWin.
 

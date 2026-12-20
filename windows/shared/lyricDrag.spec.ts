@@ -5,11 +5,14 @@ import DynamicIsland from "../dynamic-island/App.vue";
 
 vi.mock("@/utils/config", () => ({ isLinux: true, isMac: false }));
 vi.mock("@windows/shared/composables/useNowPlayingSync", () => ({
+  getNowPlayingPositionMs: () => 0,
   useNowPlayingSync: () => ({
     track: ref(null),
     lyric: ref([]),
     wordTimed: ref(false),
     playing: ref(false),
+    liked: ref(false),
+    position: ref(0),
     primaryIndex: ref(-1),
   }),
 }));
@@ -23,7 +26,7 @@ afterEach(() => {
 
 for (const [name, component, disabled] of [
   ["桌面歌词", DesktopLyric, "locked"],
-  ["灵动岛", DynamicIsland, "nonOcclusive"],
+  ["灵动岛", DynamicIsland, null],
 ] as const) {
   it.each([true, false])(
     `${name} 在 Wayland=%s 下选择拖动方式并响应配置变化`,
@@ -36,12 +39,14 @@ for (const [name, component, disabled] of [
         setLayout: vi.fn(),
         setUnlockButtonBounds: vi.fn(),
         setShape: vi.fn(),
+        setHeight: vi.fn(),
         resize: vi.fn(),
         move: vi.fn(),
         saveState: vi.fn(),
+        showContextMenu: vi.fn(),
       };
       vi.stubGlobal("api", {
-        system: { isWayland },
+        system: { isWayland, focusMainWindow: vi.fn().mockResolvedValue(undefined) },
         config: { get: vi.fn().mockResolvedValue({ useCSSDrag: false }) },
         desktopLyric: bridge,
         dynamicIsland: bridge,
@@ -96,13 +101,20 @@ for (const [name, component, disabled] of [
       await nextTick();
       expect(root.classes("native-drag")).toBe(true);
       await checkPointer(0);
-      update({ [disabled]: true });
-      await nextTick();
-      expect(root.classes("native-drag")).toBe(false);
-      await checkPointer(0);
-      update({ useCSSDrag: false });
-      await nextTick();
-      await checkPointer(0);
+      if (disabled) {
+        update({ [disabled]: true });
+        await nextTick();
+        expect(root.classes("native-drag")).toBe(false);
+        await checkPointer(0);
+        update({ useCSSDrag: false });
+        await nextTick();
+        await checkPointer(0);
+      } else {
+        update({ useCSSDrag: false });
+        await nextTick();
+        expect(root.classes("native-drag")).toBe(isWayland);
+        await checkPointer(isWayland ? 0 : 1);
+      }
       wrapper.unmount();
     },
   );

@@ -1686,6 +1686,10 @@
       "label": "Enable Dynamic Island",
       "description": "Show a compact floating lyric window at the top of the screen; drag it anywhere"
     },
+    "dynamicIslandExpandOnHover": {
+      "label": "Expand Control Card on Hover",
+      "description": "Expand into a full playback control card on hover; when off, only show a quick play/pause button on hover"
+    },
     "dynamicIslandScale": {
       "label": "Scale",
       "description": "Scale window height and font size together; 100% is the default size"
@@ -1735,10 +1739,6 @@
     "dynamicIslandSnapCentered": {
       "label": "Center When Snapped",
       "description": "When off, snapping to the top keeps the dragged horizontal position"
-    },
-    "dynamicIslandNonOcclusive": {
-      "label": "Non-Occlusive Mode",
-      "description": "Pass clicks through and hide on hover where supported. Turn this off to move the island"
     },
     "dynamicIslandUseCSSDrag": {
       "label": "Enable CSS Drag",

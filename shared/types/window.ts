@@ -129,6 +129,8 @@ export interface DynamicIslandApi {
   getMode: () => Promise<"snapped" | "floating">;
   /** 订阅吸附模式变化 */
   onModeChange: (callback: (mode: "snapped" | "floating") => void) => () => void;
-  /** 订阅主进程 screen 光标位置判定（非遮挡模式下用于悬停隐藏） */
+  /** 订阅主进程 screen 光标位置判定（用于悬停交互） */
   onCursorInside: (callback: (inside: boolean) => void) => () => void;
+  /** 弹出灵动岛右键快捷菜单 */
+  showContextMenu: () => void;
 }

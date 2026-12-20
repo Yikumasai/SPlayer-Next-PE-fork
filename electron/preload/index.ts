@@ -268,7 +268,7 @@ const api = {
     // 同步当前歌曲喜欢状态到主进程（供托盘菜单显示）
     syncLikeState: (liked: boolean) => ipcRenderer.send("player:syncLikeState", liked),
     // 广播播放控制事件到所有渲染进程
-    dispatch: (type: string) => ipcRenderer.send("player:dispatch", type),
+    dispatch: (type: string, data?: unknown) => ipcRenderer.send("player:dispatch", type, data),
     /**
      * 回传主窗口的队列查询结果
      * @param requestId - 队列查询标识
@@ -502,9 +502,11 @@ const api = {
     // 订阅吸附模式变化：snapped（顶部居中）/ floating（自由位置）
     onModeChange: (callback: (mode: "snapped" | "floating") => void) =>
       subscribe<"snapped" | "floating">("dynamicIsland:modeChange", callback),
-    // 订阅主进程 screen 光标位置判定（非遮挡模式下用于悬停隐藏）
+    // 订阅主进程 screen 光标位置判定（用于悬停交互）
     onCursorInside: (callback: (inside: boolean) => void) =>
       subscribe<boolean>("dynamicIsland:cursorInside", callback),
+    // 弹出灵动岛右键快捷菜单
+    showContextMenu: () => ipcRenderer.send("dynamicIsland:showContextMenu"),
   },
   taskbarLyric: {
     setContentWidth: (width: number) => ipcRenderer.send("taskbarLyric:setContentWidth", width),
@@ -710,6 +712,9 @@ const api = {
     // 订阅当前曲目歌词偏移变化
     onLyricOffsetChange: (callback: (data: unknown) => void) =>
       subscribe("nowPlaying:lyric-offset-change", callback),
+    // 订阅当前曲目喜欢状态变化
+    onLikeStateChange: (callback: (data: { liked: boolean }) => void) =>
+      subscribe<{ liked: boolean }>("nowPlaying:like-state-change", callback),
   },
   matugen: {
     /** 读取 Matugen 当前种子色 */

@@ -159,6 +159,12 @@ const dynamicIslandSection: SettingSection = {
       defaultValue: false,
     },
     {
+      key: "dynamicIslandExpandOnHover",
+      type: "switch",
+      binding: { store: "settings", path: "system.dynamicIsland.expandOnHover" },
+      defaultValue: true,
+    },
+    {
       key: "dynamicIslandScale",
       type: "slider",
       binding: { store: "settings", path: "system.dynamicIsland.scale" },
@@ -248,12 +254,6 @@ const dynamicIslandSection: SettingSection = {
       visible: () => !window.api.system.isWayland,
       defaultValue: true,
       disabled: () => useSettingsStore().system.dynamicIsland.notchFusion,
-    },
-    {
-      key: "dynamicIslandNonOcclusive",
-      type: "switch",
-      binding: { store: "settings", path: "system.dynamicIsland.nonOcclusive" },
-      defaultValue: false,
     },
     {
       key: "dynamicIslandUseCSSDrag",

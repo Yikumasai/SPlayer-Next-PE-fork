@@ -1,6 +1,11 @@
-import { app, dialog, ipcMain } from "electron";
+import { app, dialog, ipcMain, Menu } from "electron";
 import { isWin } from "@main/utils/config";
+import { t } from "@main/utils/i18n";
 import { coreLog } from "@main/utils/logger";
+import { broadcast } from "@main/utils/broadcast";
+import { store } from "@main/store";
+import { playerControl } from "@main/services/playerControl";
+import * as nowPlaying from "@main/services/nowPlaying";
 import { setPlayerExpanded } from "@main/utils/powerBlocker";
 import {
   toggleDesktopLyricWindow,
@@ -31,8 +36,88 @@ import {
   isMainWindowFullscreen,
   hideMainWindow,
   getMainWindow,
+  focusMainWindow,
   showReadyMainWindow,
 } from "@main/window";
+
+/**
+ * 切换灵动岛布尔配置并广播到所有窗口
+ * @param key - 灵动岛配置项名
+ * @param value - 新的布尔值
+ */
+const toggleDynamicIslandOption = (
+  key: "expandOnHover" | "showTranslation" | "doubleLine",
+  value: boolean,
+): void => {
+  store.set(`dynamicIsland.${key}`, value);
+  broadcast("dynamicIsland:configChange", store.get("dynamicIsland"));
+};
+
+/** 弹出灵动岛右键快捷菜单 */
+const showDynamicIslandContextMenu = (): void => {
+  const win = getDynamicIslandWindow();
+  if (!win) return;
+  const config = store.get("dynamicIsland");
+  const snap = nowPlaying.lightSnapshot();
+  const menu = Menu.buildFromTemplate([
+    {
+      label: snap.playing ? t("pause") : t("play"),
+      click: () => (snap.playing ? playerControl.pause() : playerControl.play()),
+    },
+    {
+      label: t("prev"),
+      click: () => playerControl.prev(),
+    },
+    {
+      label: t("next"),
+      click: () => playerControl.next(),
+    },
+    {
+      label: snap.liked ? t("removeFromLiked") : t("addToLiked"),
+      enabled: snap.track !== null,
+      click: () => playerControl.toggleLike(),
+    },
+    { type: "separator" },
+    {
+      label: t("expandOnHover"),
+      type: "checkbox",
+      checked: config.expandOnHover,
+      click: (item) => toggleDynamicIslandOption("expandOnHover", item.checked),
+    },
+    {
+      label: t("showTranslation"),
+      type: "checkbox",
+      checked: config.showTranslation,
+      click: (item) => toggleDynamicIslandOption("showTranslation", item.checked),
+    },
+    {
+      label: t("doubleLine"),
+      type: "checkbox",
+      checked: config.doubleLine,
+      click: (item) => toggleDynamicIslandOption("doubleLine", item.checked),
+    },
+    { type: "separator" },
+    {
+      label: t("openMainWindow"),
+      click: () => focusMainWindow(),
+    },
+    {
+      label: t("openSettings"),
+      click: () => {
+        focusMainWindow();
+        getMainWindow()?.webContents.send("system:openSettings", {
+          category: "externalLyric",
+          highlight: "dynamicIslandEnabled",
+        });
+      },
+    },
+    {
+      label: t("closeDynamicIsland"),
+      click: () => closeDynamicIslandWindow(),
+    },
+  ]);
+  menu.popup({ window: win });
+};
 
 /**
  * 注册窗口管理 IPC
@@ -132,6 +217,11 @@ export const registerWindowIpc = (onStartupComplete: () => void): void => {
 
   // 灵动岛查询当前吸附模式
   ipcMain.handle("dynamicIsland:getMode", () => getDynamicIslandMode());
+
+  // 灵动岛右键快捷菜单
+  ipcMain.on("dynamicIsland:showContextMenu", () => {
+    showDynamicIslandContextMenu();
+  });
 
   // 任务栏歌词仅在 Windows 注册
   if (isWin) {

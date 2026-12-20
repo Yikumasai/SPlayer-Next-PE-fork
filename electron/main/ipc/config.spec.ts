@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
   proxy: "http",
   environmentProxy: "http",
   desktopLocked: true,
-  dynamicNonOcclusive: true,
+  dynamicAlwaysOnTop: false,
 }));
 vi.mock("electron", () => ({
   dialog: {},
@@ -145,12 +145,11 @@ vi.mock("@main/window", () => ({
     mocks.desktopLocked = value;
   },
   applyDesktopLyricAlwaysOnTop: vi.fn(),
-  applyDynamicIslandAlwaysOnTop: vi.fn(),
+  applyDynamicIslandAlwaysOnTop: (value: boolean) => {
+    mocks.dynamicAlwaysOnTop = value;
+  },
   applyDynamicIslandSnapCentered: vi.fn(),
   applyDynamicIslandNotchFusion: vi.fn(),
-  applyDynamicIslandNonOcclusive: (value: boolean) => {
-    mocks.dynamicNonOcclusive = value;
-  },
   applyTaskbarLyricLayout: vi.fn(),
 }));
 vi.mock("@main/server", () => ({ startServer: vi.fn(), stopServer: mocks.stopServer }));
@@ -198,7 +197,7 @@ beforeEach(() => {
   mocks.proxy = "http";
   mocks.environmentProxy = "http";
   mocks.desktopLocked = true;
-  mocks.dynamicNonOcclusive = true;
+  mocks.dynamicAlwaysOnTop = false;
   mocks.handlers.clear();
   registerConfigIpc();
 });
@@ -265,7 +264,7 @@ describe("整盘配置实时同步", () => {
       expect(mocks.proxy).toBe("off");
       expect(mocks.environmentProxy).toBe("off");
       expect(mocks.desktopLocked).toBe(false);
-      expect(mocks.dynamicNonOcclusive).toBe(false);
+      expect(mocks.dynamicAlwaysOnTop).toBe(true);
       expect(mocks.syncJoc).toHaveBeenCalledOnce();
       expect(mocks.broadcast.mock.calls).toEqual([
         ["desktopLyric:configChange", defaultSystemConfig.desktopLyric],
@@ -328,4 +327,13 @@ it.each(["D:\\Lyrics", ""])("迁移旧版歌词库目录 %j 和开关", (repoDir
     enableLocalLyricOverride: !!repoDir,
     matchLevel: "standard",
   });
+});
+
+it("迁移清理旧版灵动岛非遮挡模式配置字段", () => {
+  const config = deepMerge(defaultSystemConfig, {
+    dynamicIsland: { nonOcclusive: true },
+  });
+  migrations.find((migration) => migration.version === 4)!.migrate(config);
+  expect("nonOcclusive" in config.dynamicIsland).toBe(false);
+  expect(config.dynamicIsland.expandOnHover).toBe(true);
 });

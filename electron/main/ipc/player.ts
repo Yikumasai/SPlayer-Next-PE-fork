@@ -1169,8 +1169,8 @@ export const registerPlayerIpc = (): void => {
   });
 
   // 转发渲染端发起的播放控制
-  ipcMain.on("player:dispatch", (_event, type: string) => {
-    sendToMain("player:event", { type });
+  ipcMain.on("player:dispatch", (_event, type: string, data?: unknown) => {
+    sendToMain("player:event", data === undefined ? { type } : { type, data });
   });
 
   // 系统媒体事件处理

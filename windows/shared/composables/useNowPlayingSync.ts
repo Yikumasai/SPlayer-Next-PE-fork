@@ -8,10 +8,16 @@ import { clampLastLineEnd } from "lyric-kit";
 /** 同步偏差阈值 */
 const SYNC_DRIFT_THRESHOLD = 300;
 
-/** 提供给逐字高亮的非响应式当前播放时间 */
+/** 提供给逐字高亮的非响应式当前歌词时间（含歌词偏移） */
 let currentNowPlayingMs = 0;
+/** 提供给进度条的非响应式当前播放时间（不含歌词偏移） */
+let currentNowPlayingPositionMs = 0;
 
+/** 获取当前叠加歌词偏移后的播放时间（毫秒） */
 export const getNowPlayingCurrentMs = (): number => currentNowPlayingMs;
+
+/** 获取当前实际播放时间（毫秒，不含歌词偏移） */
+export const getNowPlayingPositionMs = (): number => currentNowPlayingPositionMs;
 
 export interface NowPlayingSyncOptions {
   /** 选择当前主行索引的算法 */
@@ -25,6 +31,8 @@ export interface NowPlayingSync {
   lyric: ShallowRef<LyricLine[]>;
   wordTimed: Ref<boolean>;
   playing: Ref<boolean>;
+  liked: Ref<boolean>;
+  position: Ref<number>;
   primaryIndex: Ref<number>;
 }
 
@@ -39,6 +47,8 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
   const lyric = shallowRef<LyricLine[]>([]);
   const wordTimed = ref(false);
   const playing = ref(false);
+  const liked = ref(false);
+  const position = ref(0);
   const primaryIndex = ref(-1);
 
   let anchorPos = 0;
@@ -54,6 +64,8 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
     const ipcDelay = Math.max(0, Date.now() - sendTimestamp);
     anchorPos = positionMs + (playing.value ? ipcDelay * speed : 0);
     anchorPerf = performance.now();
+    currentNowPlayingPositionMs = Math.max(0, anchorPos);
+    position.value = currentNowPlayingPositionMs;
     // currentNowPlayingMs 始终是「叠加 offset 后的歌词时间」，与 syncOnce 保持一致
     currentNowPlayingMs = anchorPos + lyricOffsetMs;
     anchorInitialized = true;
@@ -94,6 +106,9 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
     const mainLines = snap.lyric.filter((line) => !line.isBG);
     lyric.value = clampLastLineEnd(mainLines, snap.track?.duration);
     playing.value = snap.playing;
+    if (typeof snap.liked === "boolean") {
+      liked.value = snap.liked;
+    }
     speed = snap.speed;
     lyricOffsetMs = snap.lyricOffsetMs;
     primaryIndex.value = -1;
@@ -102,6 +117,7 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
 
   const syncOnce = (): void => {
     const next = playing.value ? anchorPos + (performance.now() - anchorPerf) * speed : anchorPos;
+    currentNowPlayingPositionMs = Math.max(0, next);
     currentNowPlayingMs = next + lyricOffsetMs;
     const idx = pickIndex(lyric.value, currentNowPlayingMs);
     if (idx !== primaryIndex.value) primaryIndex.value = idx;
@@ -134,6 +150,7 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
       }),
       window.api.nowPlaying.onPositionSync((data) => {
         playing.value = data.playing;
+        position.value = Math.max(0, data.position);
         applyAnchor(data.position, data.sendTimestamp, data.speed);
         kickTick();
       }),
@@ -143,6 +160,13 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
         syncOnce();
       }),
     );
+    if (window.api.nowPlaying.onLikeStateChange) {
+      unsubscribers.push(
+        window.api.nowPlaying.onLikeStateChange(({ liked: nextLiked }) => {
+          liked.value = nextLiked;
+        }),
+      );
+    }
 
     kickTick();
   });
@@ -155,5 +179,5 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
     for (const off of unsubscribers) off();
   });
 
-  return { track, lyric, wordTimed, playing, primaryIndex };
+  return { track, lyric, wordTimed, playing, liked, position, primaryIndex };
 };

@@ -6,6 +6,7 @@ import type { LyricLine } from "lyric-kit";
 import { DYNAMIC_ISLAND_BASE_HEIGHT } from "@shared/defaults/settings";
 import DEFAULT_COVER from "@/assets/images/song.jpg";
 import IslandLyricLine from "./components/IslandLyricLine.vue";
+import IslandExpandedCard from "./components/IslandExpandedCard.vue";
 import { pickAdvanceOnEndIndex } from "lyric-kit";
 import { useNowPlayingSync } from "@windows/shared/composables/useNowPlayingSync";
 import { useDragWindow } from "./composables/useDragWindow";
@@ -13,6 +14,7 @@ import { isMac } from "@/utils/config";
 import { formatArtists } from "@shared/utils/track";
 
 const config = reactive<DynamicIslandSettings>({
+  expandOnHover: true,
   scale: 1,
   fontWeight: 500,
   fontFamily: "",
@@ -24,7 +26,6 @@ const config = reactive<DynamicIslandSettings>({
   alwaysOnTop: true,
   snapCentered: true,
   notchFusion: false,
-  nonOcclusive: false,
   doubleLine: false,
   showTranslation: false,
   useCSSDrag: false,
@@ -38,9 +39,17 @@ const MIN_SHAPE_WIDTH = NOTCH_WIDTH + SHAPE_SIDE_OVERHANG * 2;
 const MAX_WINDOW_WIDTH = 620;
 const MAX_WINDOW_WIDTH_RATIO = 0.55;
 const MIN_LYRIC_SCALE = 0.78;
+const CARD_BASE_WIDTH = 340;
+const CARD_BASE_HEIGHT = 148;
+const HOVER_EXPAND_DELAY_MS = 160;
+const HOVER_COLLAPSE_DELAY_MS = 180;
 
-/* 悬停隐藏：非遮挡模式下仅在鼠标悬停时透明 */
+const { isWayland } = window.api.system;
+
+/* 悬停与展开控制卡片状态 */
 const hovering = ref(false);
+const isExpanded = ref(false);
+const isSeekingCard = ref(false);
 
 /* 窗口尺寸计算 */
 const mainRowHeight = computed(() => Math.round(DYNAMIC_ISLAND_BASE_HEIGHT * config.scale));
@@ -50,20 +59,33 @@ const padX = computed(() => Math.round(mainRowHeight.value * 0.4));
 const gap = computed(() => Math.round(mainRowHeight.value * 0.25));
 const coverSize = computed(() => Math.round(mainRowHeight.value * 0.65));
 const coverRadius = computed(() => Math.max(6, Math.round(coverSize.value * 0.35)));
+const compactBtnSize = computed(() => Math.max(20, Math.round(mainRowHeight.value * 0.65)));
 const fontSize = computed(() => Math.max(13, Math.round(mainRowHeight.value * 0.5)));
 const snapRadius = computed(() => Math.round(mainRowHeight.value * 0.6));
-const shapeBottomRadius = computed(() => Math.max(14, Math.round(coverRadius.value * 2)));
+const shapeBottomRadius = computed(() =>
+  isExpanded.value ? cardRadius.value : Math.max(14, Math.round(coverRadius.value * 2)),
+);
+
+/* 展开卡片尺寸：缩放范围柔和收敛，保证极小或极大缩放下都易点易读 */
+const cardScale = computed(() => Math.min(1.25, Math.max(0.9, 0.7 + config.scale * 0.3)));
+const cardRadius = computed(() => Math.round(20 * cardScale.value));
+const cardContentHeight = computed(() => Math.round(CARD_BASE_HEIGHT * cardScale.value));
 
 /* 副行尺寸 */
 const subFontSize = computed(() => Math.max(11, Math.round(fontSize.value * 0.65)));
 const subRowHeight = computed(() => Math.round(subFontSize.value * 1.2));
 
-const { track, lyric, wordTimed, primaryIndex } = useNowPlayingSync({
+const { track, lyric, wordTimed, playing, liked, position, primaryIndex } = useNowPlayingSync({
   pickIndex: pickAdvanceOnEndIndex,
   logTag: "dynamic-island",
 });
-const cssDragEnabled = computed(() => window.api.system.isWayland || config.useCSSDrag);
-const { onRootPointerDown } = useDragWindow();
+const cssDragEnabled = computed(() => isWayland || config.useCSSDrag);
+const { isDragging, onRootPointerDown } = useDragWindow();
+
+/* 关闭悬停展开卡片时，悬停在紧凑态右侧展示快捷播放/暂停按钮 */
+const showCompactPlayBtn = computed(
+  () => !config.expandOnHover && hovering.value && !isDragging.value && !isExpanded.value,
+);
 
 /* 窗口模式 */
 const mode = ref<"snapped" | "floating">("snapped");
@@ -111,8 +133,10 @@ const displaySubText = ref("");
 /* 副行是否出现 */
 const showSubLine = computed(() => config.doubleLine || displaySubText.value !== "");
 
-const contentHeight = computed(
-  () => mainRowHeight.value + (showSubLine.value ? subRowHeight.value : 0),
+const contentHeight = computed(() =>
+  isExpanded.value
+    ? cardContentHeight.value
+    : mainRowHeight.value + (showSubLine.value ? subRowHeight.value : 0),
 );
 
 /* 窗口高度 */
@@ -165,8 +189,24 @@ const getRendererWindowLimit = (): number =>
     Math.min(MAX_WINDOW_WIDTH, Math.floor(window.screen.width * MAX_WINDOW_WIDTH_RATIO)),
   );
 
-const fixedContentWidth = computed(() => padX.value * 2 + coverSize.value + gap.value);
+const fixedContentWidth = computed(
+  () =>
+    padX.value * 2 +
+    coverSize.value +
+    gap.value +
+    (showCompactPlayBtn.value ? compactBtnSize.value + gap.value : 0),
+);
 const shapeExtraWidth = computed(() => (notchFusionEnabled.value ? SHAPE_SIDE_OVERHANG * 2 : 0));
+
+const cardWidth = computed(() =>
+  Math.max(
+    MIN_SHAPE_WIDTH,
+    Math.min(
+      getRendererWindowLimit() - shapeExtraWidth.value,
+      Math.round(CARD_BASE_WIDTH * cardScale.value),
+    ),
+  ),
+);
 
 const maxLyricSlotWidth = computed(() => {
   const windowLimit = getRendererWindowLimit();
@@ -184,6 +224,12 @@ const getLyricSlotWidth = (lyricPx: number): number =>
 
 /* 计算窗口宽度 */
 const computeWindowWidth = (lyricPx: number): number => {
+  if (isExpanded.value) {
+    return Math.max(
+      notchFusionEnabled.value ? MIN_SHAPE_WIDTH : 1,
+      cardWidth.value + shapeExtraWidth.value,
+    );
+  }
   const overshoot =
     config.transition === "bounce"
       ? BOUNCE_OVERSHOOT
@@ -284,12 +330,17 @@ const truncateTextToWidth = (text: string, maxWidth: number, sizePx: number): st
   return `${text.slice(0, low)}${ellipsis}`;
 };
 
-/* 立即应用 */
-const applyImmediate = (): void => {
+/* 同步紧凑态歌词快照 */
+const syncDisplayLyric = (): void => {
   displayLine.value = currentLine.value;
   displayFallback.value = fallbackText.value;
   displayIndex.value = primaryIndex.value;
   displaySubText.value = computeSubText(primaryIndex.value, currentLine.value);
+};
+
+/* 立即应用 */
+const applyImmediate = (): void => {
+  syncDisplayLyric();
   const targetPx = measureTarget();
   shrinking.value = false;
   lyricOpacity.value = 1;
@@ -307,31 +358,25 @@ const startSwapAnimation = (): void => {
 
 /* 平滑模式直接换行并朝新宽度过渡，歌词层独立向上翻页 */
 const startSmoothAnimation = (): void => {
-  displayLine.value = currentLine.value;
-  displayFallback.value = fallbackText.value;
-  displayIndex.value = primaryIndex.value;
-  displaySubText.value = computeSubText(primaryIndex.value, currentLine.value);
+  syncDisplayLyric();
   applyMeasuredWidth(measureTarget());
   phase = "idle";
 };
 
 /* 歌词过渡结束 */
 const onLyricTransitionEnd = (event: TransitionEvent): void => {
-  if (event.propertyName !== "width") return;
+  if (event.propertyName !== "width" || isExpanded.value) return;
   if (phase === "shrinking") {
-    displayLine.value = currentLine.value;
-    displayFallback.value = fallbackText.value;
-    displayIndex.value = primaryIndex.value;
-    displaySubText.value = computeSubText(primaryIndex.value, currentLine.value);
+    syncDisplayLyric();
     const targetPx = measureTarget();
     rawLyricWidth.value = targetPx;
     resizeWindow(targetPx);
     /* 双 rAF 先让 class 切换使 transition 规则换到展开，下一帧再设新宽度才能正确触发过渡 */
     requestAnimationFrame(() => {
-      if (phase !== "shrinking") return;
+      if (phase !== "shrinking" || isExpanded.value) return;
       shrinking.value = false;
       requestAnimationFrame(() => {
-        if (phase !== "shrinking") return;
+        if (phase !== "shrinking" || isExpanded.value) return;
         phase = "expanding";
         lyricOpacity.value = 1;
         lyricWidth.value = getLyricSlotWidth(targetPx);
@@ -342,24 +387,109 @@ const onLyricTransitionEnd = (event: TransitionEvent): void => {
   }
 };
 
+/* 悬停展开与收起定时器 */
+let hoverExpandTimer: number | null = null;
+let hoverCollapseTimer: number | null = null;
+
+/** 清理悬停展开与收起定时器 */
+const clearHoverTimers = (): void => {
+  if (hoverExpandTimer !== null) {
+    window.clearTimeout(hoverExpandTimer);
+    hoverExpandTimer = null;
+  }
+  if (hoverCollapseTimer !== null) {
+    window.clearTimeout(hoverCollapseTimer);
+    hoverCollapseTimer = null;
+  }
+};
+
+/** 按当前悬停、拖拽与进度拖动状态调度控制卡片的展开或收起 */
+const syncExpandState = (): void => {
+  if (!config.expandOnHover) {
+    clearHoverTimers();
+    isExpanded.value = false;
+    return;
+  }
+  if (hovering.value) {
+    if (hoverCollapseTimer !== null) {
+      window.clearTimeout(hoverCollapseTimer);
+      hoverCollapseTimer = null;
+    }
+    if (isDragging.value && !isExpanded.value) {
+      if (hoverExpandTimer !== null) {
+        window.clearTimeout(hoverExpandTimer);
+        hoverExpandTimer = null;
+      }
+      return;
+    }
+    if (!isExpanded.value && hoverExpandTimer === null) {
+      hoverExpandTimer = window.setTimeout(() => {
+        hoverExpandTimer = null;
+        if (hovering.value && config.expandOnHover && !isDragging.value) {
+          isExpanded.value = true;
+        }
+      }, HOVER_EXPAND_DELAY_MS);
+    }
+    return;
+  }
+
+  if (hoverExpandTimer !== null) {
+    window.clearTimeout(hoverExpandTimer);
+    hoverExpandTimer = null;
+  }
+  if (isExpanded.value && !isSeekingCard.value && hoverCollapseTimer === null) {
+    hoverCollapseTimer = window.setTimeout(() => {
+      hoverCollapseTimer = null;
+      if (!hovering.value && !isSeekingCard.value) {
+        isExpanded.value = false;
+      }
+    }, HOVER_COLLAPSE_DELAY_MS);
+  }
+};
+
+watch([hovering, () => config.expandOnHover, isDragging, isSeekingCard], syncExpandState);
+
+watch(isExpanded, (expanded) => {
+  shrinking.value = false;
+  lyricOpacity.value = 1;
+  phase = "idle";
+  if (expanded) {
+    resizeWindow(rawLyricWidth.value);
+    return;
+  }
+  syncDisplayLyric();
+  applyMeasuredWidth(measureTarget());
+});
+
+watch(showCompactPlayBtn, () => {
+  if (isExpanded.value || phase === "shrinking") return;
+  applyMeasuredWidth(measureTarget());
+});
+
 /* 开关切换后立即重算副行 + 同步窗口宽度，不走 swap 动画 */
 watch([() => config.doubleLine, () => config.showTranslation], () => {
   displaySubText.value = computeSubText(displayIndex.value, displayLine.value);
-  if (phase !== "idle") return;
-  const targetPx = measureTarget();
-  applyMeasuredWidth(targetPx);
+  if (isExpanded.value || phase !== "idle") return;
+  applyMeasuredWidth(measureTarget());
 });
 
 /** 字体载入或样式变化后，按实际字形宽度更新窗口 */
 const refreshTextWidth = (): void => {
+  if (isExpanded.value) {
+    resizeWindow(rawLyricWidth.value);
+    return;
+  }
   if (phase === "idle") applyMeasuredWidth(measureTarget());
 };
 watch([() => config.scale, () => config.fontWeight, fontFamily], refreshTextWidth);
 
 watch(notchFusionEnabled, () => {
+  if (isExpanded.value) {
+    resizeWindow(rawLyricWidth.value);
+    return;
+  }
   if (phase !== "idle") return;
-  const targetPx = measureTarget();
-  applyMeasuredWidth(targetPx);
+  applyMeasuredWidth(measureTarget());
 });
 
 /* 歌词变化 */
@@ -369,6 +499,11 @@ watch([currentLine, fallbackText], () => {
     ? displayIndex.value !== primaryIndex.value
     : displayFallback.value !== fallbackText.value;
   if (!changed) return;
+  if (isExpanded.value) {
+    syncDisplayLyric();
+    rawLyricWidth.value = measureTarget();
+    return;
+  }
   if (config.transition === "smooth") {
     startSmoothAnimation();
     return;
@@ -389,6 +524,10 @@ watch(
     shrinking.value = false;
     lyricOpacity.value = 1;
     phase = "idle";
+    if (isExpanded.value) {
+      resizeWindow(rawLyricWidth.value);
+      return;
+    }
     startSmoothAnimation();
   },
 );
@@ -481,6 +620,9 @@ const rootStyle = computed(() => ({
   "--di-gap": `${gap.value}px`,
   "--di-cover": `${coverSize.value}px`,
   "--di-cover-radius": `${coverRadius.value}px`,
+  "--di-compact-btn": `${compactBtnSize.value}px`,
+  "--di-card-width": `${cardWidth.value}px`,
+  "--di-card-radius": `${cardRadius.value}px`,
   "--di-side-overhang": `${notchFusionEnabled.value ? SHAPE_SIDE_OVERHANG : 0}px`,
   "--di-row": `${mainRowHeight.value}px`,
   "--di-content-height": `${contentHeight.value}px`,
@@ -500,10 +642,94 @@ const syncViewportSize = (): void => {
   }
 };
 
+/** 唤起主窗口 */
+const focusMainWindow = (): void => {
+  window.api.system.focusMainWindow?.().catch(() => {});
+};
+
+/** 切换播放或暂停 */
+const togglePlay = (): void => {
+  window.api.player?.dispatch(playing.value ? "pause" : "play");
+};
+
+/** 上一曲 */
+const playPrev = (): void => {
+  window.api.player?.dispatch("prev");
+};
+
+/** 下一曲 */
+const playNext = (): void => {
+  window.api.player?.dispatch("next");
+};
+
+/** 切换当前曲目喜欢状态 */
+const toggleLike = (): void => {
+  if (!track.value) return;
+  window.api.player?.dispatch("toggleLike");
+};
+
+/**
+ * 跳转播放进度
+ * @param positionMs - 目标播放时间（毫秒）
+ */
+const seekTo = (positionMs: number): void => {
+  window.api.player?.dispatch("seekTo", { position: positionMs });
+};
+
+/** 切换歌词翻译显示 */
+const toggleTranslation = (): void => {
+  window.api.config?.set("dynamicIsland.showTranslation", !config.showTranslation).catch(() => {});
+};
+
+/** 打开灵动岛设置 */
+const openSettings = (): void => {
+  window.api.system.openSettings?.("externalLyric", "dynamicIslandEnabled").catch(() => {});
+};
+
+/** 关闭灵动岛窗口 */
+const closeIsland = (): void => {
+  window.api.window?.closeDynamicIsland().catch(() => {});
+};
+
+/**
+ * 鼠标移入灵动岛时更新悬停状态
+ * 原生 Wayland 与非 CSS 拖拽模式下立即生效
+ */
+const onRootMouseEnter = (): void => {
+  if (isWayland || !cssDragEnabled.value) {
+    hovering.value = true;
+  }
+};
+
+/**
+ * 鼠标移出灵动岛时更新悬停状态
+ * 非 Wayland 模式下同时由主进程全局光标轮询兜底
+ */
+const onRootMouseLeave = (): void => {
+  if (isWayland || (!cssDragEnabled.value && !isSeekingCard.value)) {
+    hovering.value = false;
+  }
+};
+
+/**
+ * 双击灵动岛非控件区域唤起主窗口
+ * @param event - 鼠标双击事件
+ */
+const onRootDblClick = (event: MouseEvent): void => {
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("button, [role='slider'], .no-dblclick")) return;
+  focusMainWindow();
+};
+
+/** 右键打开灵动岛快捷菜单 */
+const onRootContextMenu = (): void => {
+  window.api.dynamicIsland.showContextMenu?.();
+};
+
 watch(
   maxLyricSlotWidth,
   () => {
-    if (phase === "shrinking") return;
+    if (isExpanded.value || phase === "shrinking") return;
     lyricWidth.value = getLyricSlotWidth(rawLyricWidth.value);
   },
   { flush: "post" },
@@ -554,15 +780,18 @@ onMounted(async () => {
   unsubMode = window.api.dynamicIsland.onModeChange((next) => {
     mode.value = next;
   });
-  // 悬停判定
-  unsubCursor = window.api.dynamicIsland.onCursorInside((inside) => {
-    hovering.value = inside;
-  });
+  // 原生 Wayland 不提供全局光标坐标，改用 DOM 悬停事件
+  if (!isWayland) {
+    unsubCursor = window.api.dynamicIsland.onCursorInside((inside) => {
+      hovering.value = inside;
+    });
+  }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", syncViewportSize);
   document.fonts.removeEventListener("loadingdone", refreshTextWidth);
+  clearHoverTimers();
   if (pendingWindowShrinkTimer !== null) {
     window.clearTimeout(pendingWindowShrinkTimer);
     pendingWindowShrinkTimer = null;
@@ -582,14 +811,18 @@ onBeforeUnmount(() => {
     :class="[
       mode === 'snapped' ? 'is-snapped' : 'is-floating',
       {
-        'native-drag': cssDragEnabled && !config.nonOcclusive,
-        'is-hidden': config.nonOcclusive && hovering,
+        'native-drag': cssDragEnabled,
+        'is-expanded': isExpanded,
         'is-notch-fusion': notchFusionEnabled,
         'is-smooth': config.transition === 'smooth',
       },
     ]"
     :style="rootStyle"
-    @pointerdown="!cssDragEnabled && !config.nonOcclusive && onRootPointerDown($event)"
+    @pointerdown="!cssDragEnabled && onRootPointerDown($event)"
+    @mouseenter="onRootMouseEnter"
+    @mouseleave="onRootMouseLeave"
+    @dblclick="onRootDblClick"
+    @contextmenu.prevent="onRootContextMenu"
   >
     <svg
       v-if="notchFusionEnabled"
@@ -600,51 +833,84 @@ onBeforeUnmount(() => {
     >
       <path :d="notchPath" fill="var(--di-bg)" />
     </svg>
-    <div class="content">
-      <div class="cover">
-        <img
-          :src="track?.cover || DEFAULT_COVER"
-          alt="cover"
-          draggable="false"
-          decoding="async"
-          @error="($event.target as HTMLImageElement).src = DEFAULT_COVER"
-        />
-      </div>
-      <div
-        class="lyric"
-        :class="{ 'is-shrinking': shrinking }"
-        :style="{ width: `${lyricWidth}px`, opacity: lyricOpacity }"
-        @transitionend="onLyricTransitionEnd"
-      >
+    <div class="content" :class="{ 'is-expanded': isExpanded }">
+      <IslandExpandedCard
+        v-if="isExpanded"
+        :track="track"
+        :artists-text="artistsText"
+        :playing="playing"
+        :liked="liked"
+        :position="position"
+        :show-translation="config.showTranslation"
+        :card-scale="cardScale"
+        @focus-main="focusMainWindow"
+        @toggle-play="togglePlay"
+        @prev="playPrev"
+        @next="playNext"
+        @toggle-like="toggleLike"
+        @seek="seekTo"
+        @toggle-translation="toggleTranslation"
+        @open-settings="openSettings"
+        @close="closeIsland"
+        @seeking-change="isSeekingCard = $event"
+      />
+      <template v-else>
+        <div class="cover" :class="{ 'no-drag': isWayland }">
+          <img
+            :src="track?.cover || DEFAULT_COVER"
+            alt="cover"
+            draggable="false"
+            decoding="async"
+            @error="($event.target as HTMLImageElement).src = DEFAULT_COVER"
+          />
+        </div>
         <div
-          class="lyric-scale"
-          :style="
-            notchFusionEnabled
-              ? { width: `${lyricLayoutWidth}px`, transform: `scale(${lyricScale})` }
-              : {}
-          "
+          class="lyric"
+          :class="{ 'is-shrinking': shrinking }"
+          :style="{ width: `${lyricWidth}px`, opacity: lyricOpacity }"
+          @transitionend="onLyricTransitionEnd"
         >
-          <Transition name="lyric-roll">
-            <div :key="lyricContentKey" class="lyric-content">
-              <div class="main-line">
-                <IslandLyricLine
-                  v-if="fittedDisplayLine"
-                  :line="fittedDisplayLine"
-                  :font-size="fontSize"
-                  :font-weight="config.fontWeight"
-                  :word-by-word="config.wordByWord && wordTimed && !mainTextTruncated"
-                />
-                <div v-else class="fallback" :style="{ fontSize: `${fontSize}px` }">
-                  {{ fittedMainText }}
+          <div
+            class="lyric-scale"
+            :style="
+              notchFusionEnabled
+                ? { width: `${lyricLayoutWidth}px`, transform: `scale(${lyricScale})` }
+                : {}
+            "
+          >
+            <Transition name="lyric-roll">
+              <div :key="lyricContentKey" class="lyric-content">
+                <div class="main-line">
+                  <IslandLyricLine
+                    v-if="fittedDisplayLine"
+                    :line="fittedDisplayLine"
+                    :font-size="fontSize"
+                    :font-weight="config.fontWeight"
+                    :word-by-word="config.wordByWord && wordTimed && !mainTextTruncated"
+                  />
+                  <div v-else class="fallback" :style="{ fontSize: `${fontSize}px` }">
+                    {{ fittedMainText }}
+                  </div>
+                </div>
+                <div v-if="showSubLine" class="sub-line" :style="{ fontSize: `${subFontSize}px` }">
+                  {{ fittedSubText }}
                 </div>
               </div>
-              <div v-if="showSubLine" class="sub-line" :style="{ fontSize: `${subFontSize}px` }">
-                {{ fittedSubText }}
-              </div>
-            </div>
-          </Transition>
+            </Transition>
+          </div>
         </div>
-      </div>
+        <button
+          v-if="showCompactPlayBtn"
+          type="button"
+          class="compact-play-btn no-drag"
+          :title="playing ? '暂停' : '播放'"
+          @click.stop="togglePlay"
+          @dblclick.stop
+        >
+          <IconLucidePause v-if="playing" />
+          <IconLucidePlay v-else class="play-icon" />
+        </button>
+      </template>
     </div>
   </div>
 </template>
@@ -656,6 +922,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   box-sizing: border-box;
   cursor: move;
+  user-select: none;
   color: var(--di-played);
   transition:
     border-radius 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
@@ -664,9 +931,8 @@ onBeforeUnmount(() => {
 .root.native-drag {
   -webkit-app-region: drag;
 }
-/* opacity 不影响穿透判定，鼠标离开物理区域后自然恢复 */
-.root.is-hidden {
-  opacity: 0;
+.no-drag {
+  -webkit-app-region: no-drag;
 }
 .root.is-notch-fusion {
   width: 100%;
@@ -678,6 +944,9 @@ onBeforeUnmount(() => {
 .root.is-snapped {
   border-radius: 0 0 var(--di-snap-radius) var(--di-snap-radius);
 }
+.root.is-snapped.is-expanded:not(.is-notch-fusion) {
+  border-radius: 0 0 var(--di-card-radius) var(--di-card-radius);
+}
 .root.is-snapped.is-notch-fusion {
   background: transparent;
   border-radius: 0;
@@ -685,6 +954,9 @@ onBeforeUnmount(() => {
 .root.is-floating {
   background: var(--di-bg);
   border-radius: 999px;
+}
+.root.is-floating.is-expanded {
+  border-radius: var(--di-card-radius);
 }
 .root.is-smooth:not(.is-notch-fusion) {
   display: flex;
@@ -697,11 +969,20 @@ onBeforeUnmount(() => {
   width: fit-content;
   background: var(--di-bg);
 }
+.root.is-smooth:not(.is-notch-fusion) .content.is-expanded {
+  width: var(--di-card-width);
+}
 .root.is-smooth.is-snapped:not(.is-notch-fusion) .content {
   border-radius: 0 0 var(--di-snap-radius) var(--di-snap-radius);
 }
+.root.is-smooth.is-snapped.is-expanded:not(.is-notch-fusion) .content {
+  border-radius: 0 0 var(--di-card-radius) var(--di-card-radius);
+}
 .root.is-smooth.is-floating:not(.is-notch-fusion) .content {
   border-radius: 999px;
+}
+.root.is-smooth.is-floating.is-expanded:not(.is-notch-fusion) .content {
+  border-radius: var(--di-card-radius);
 }
 .notch-shape {
   position: absolute;
@@ -727,8 +1008,15 @@ onBeforeUnmount(() => {
   padding: 0 var(--di-padx);
   box-sizing: border-box;
 }
+.content.is-expanded {
+  gap: 0;
+  padding: 0;
+}
 .root:not(.is-notch-fusion) .content {
   width: fit-content;
+}
+.root:not(.is-notch-fusion) .content.is-expanded {
+  width: var(--di-card-width);
 }
 .root.is-notch-fusion .content {
   width: 100%;
@@ -759,6 +1047,37 @@ onBeforeUnmount(() => {
   object-fit: cover;
   user-select: none;
   pointer-events: none;
+}
+.compact-play-btn {
+  flex: 0 0 auto;
+  width: var(--di-compact-btn);
+  height: var(--di-compact-btn);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--di-played) 18%, transparent);
+  color: var(--di-played);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    transform 0.15s ease;
+}
+.compact-play-btn:hover {
+  background: color-mix(in srgb, var(--di-played) 30%, transparent);
+}
+.compact-play-btn:active {
+  transform: scale(0.92);
+}
+.compact-play-btn :deep(svg) {
+  width: 56%;
+  height: 56%;
+}
+.compact-play-btn .play-icon {
+  transform: translateX(0.5px);
 }
 .lyric {
   flex: 0 1 auto;
