@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { BrowserWindowConstructorOptions } from "electron";
 
 const ozone = vi.fn();
+const appendSwitch = vi.fn();
 const display = { workArea: { x: 0, y: 0, width: 1920, height: 1080 } };
 const settings: Record<string, unknown> = {
   desktopLyric: { locked: false },
@@ -26,7 +27,16 @@ const createWindow = vi.fn(({ width, height }: BrowserWindowConstructorOptions) 
 );
 
 vi.mock("electron", () => ({
-  app: { commandLine: { getSwitchValue: ozone } },
+  app: {
+    commandLine: {
+      hasSwitch: (name: string) => name === "ozone-platform" && Boolean(ozone()),
+      getSwitchValue: (name: string) => (name === "ozone-platform" ? ozone() || "x11" : ""),
+      appendSwitch: (name: string, value?: string) => {
+        appendSwitch(name, value);
+        if (name === "ozone-platform" && value) ozone.mockReturnValue(value);
+      },
+    },
+  },
   screen: { getDisplayMatching: () => display, getDisplayNearestPoint: () => display },
 }));
 vi.mock("./create", () => ({ createWindow }));
@@ -42,6 +52,8 @@ vi.mock("@main/services/tray", () => ({
 
 beforeEach(() => {
   vi.resetModules();
+  appendSwitch.mockReset();
+  ozone.mockReset();
   ozone.mockReturnValue("wayland");
 });
 afterEach(() => {
@@ -49,18 +61,26 @@ afterEach(() => {
 });
 
 it.each([
-  ["x11", "wayland", false],
-  ["wayland", "x11", true],
-  ["auto", "wayland", true],
-  ["auto", "x11", false],
-  ["", undefined, true],
-] as const)("显示后端 %s 优先于会话 %s", async (backend, session, expected) => {
-  ozone.mockReturnValue(backend);
-  vi.stubEnv("XDG_SESSION_TYPE", session);
-  vi.stubEnv("WAYLAND_DISPLAY", "wayland-1");
-  expect((await import("./wayland")).isWayland).toBe(expected);
-  expect(ozone).toHaveBeenCalledWith("ozone-platform");
-});
+  ["x11", "wayland", false, false],
+  ["wayland", "x11", true, false],
+  ["auto", "wayland", true, false],
+  ["auto", "x11", false, false],
+  ["", "wayland", false, true],
+  ["", undefined, false, true],
+] as const)(
+  "显示后端 %s 在会话 %s 下解析为 Wayland=%s（默认补 x11=%s）",
+  async (backend, session, expected, shouldAppendX11) => {
+    ozone.mockReturnValue(backend);
+    vi.stubEnv("XDG_SESSION_TYPE", session);
+    vi.stubEnv("WAYLAND_DISPLAY", "wayland-1");
+    expect((await import("./wayland")).isWayland).toBe(expected);
+    if (shouldAppendX11) {
+      expect(appendSwitch).toHaveBeenCalledWith("ozone-platform", "x11");
+    } else {
+      expect(appendSwitch).not.toHaveBeenCalled();
+    }
+  },
+);
 
 it("Wayland 桌面歌词只调整尺寸，保存时保留上次 X11 坐标", async () => {
   const desktop = await import("./desktopLyric");

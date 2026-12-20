@@ -2,21 +2,23 @@
 
 Some window features are restricted under Wayland. Certain environments may show flicker, corrupted frames, or even compositor hangs. These are common Electron/Chromium Wayland limitations rather than SPlayer-Next-specific behavior.
 
-## Using Xwayland
+## Defaulting to Xwayland
 
-For flicker, hangs, or broken floating windows, run through X11/Xwayland:
+To keep always-on-top, absolute positioning, snapping, and hover controls reliable for desktop lyrics and the Dynamic Island, SPlayer-Next **defaults to X11 (Xwayland) on Linux** (`--ozone-platform=x11`).
+
+If you want to opt into native Wayland explicitly, pass `--ozone-platform=wayland`:
 
 ```bash
-pnpm dev -- --ozone-platform=x11
+pnpm dev -- --ozone-platform=wayland
 ```
 
-For an installed package, copy `top.imsyy.splayer_next.desktop` from `/usr/share/applications/` to `~/.local/share/applications/` and add the argument to `Exec`:
+For an installed package, copy `top.imsyy.splayer_next.desktop` from `/usr/share/applications/` to `~/.local/share/applications/` and append `--ozone-platform=wayland` to `Exec`:
 
 ```desktop
-Exec=/opt/SPlayer-Next/SPlayer-Next --ozone-platform=x11 %U
+Exec=/opt/SPlayer-Next/SPlayer-Next --ozone-platform=wayland %U
 ```
 
-In KDE Plasma, the same change can be made by editing the application's desktop entry and replacing `%U` with `--ozone-platform=x11 %U`.
+In KDE Plasma, the same change can be made by editing the application's desktop entry and replacing `%U` with `--ozone-platform=wayland %U`.
 
 > [!IMPORTANT]
 > Xwayland may not fix global shortcuts and can make them unavailable because it cannot listen to native Wayland input or register through XDG Desktop Portal. KDE users can adjust **System Settings → Application Permissions → Legacy X11 App Support** if they accept the security trade-off.

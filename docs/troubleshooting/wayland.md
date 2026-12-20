@@ -2,31 +2,33 @@
 
 在 Wayland 会话下，部分**窗口相关功能**可能受限，个别环境甚至会出现画面闪烁、花屏乃至系统卡死。这是 Electron / Chromium 在 Wayland 下的通用情况，并非应用本身的缺陷。
 
-## 使用 Xwayland
+## 默认使用 Xwayland
 
-遇到花屏、闪烁、卡死或悬浮窗异常时，最稳妥的办法是让应用以 **X11（Xwayland）** 模式运行——在启动参数中加入 `--ozone-platform=x11`。
+为保证桌面歌词与灵动岛的窗口置顶、绝对定位、吸顶与悬停体验，SPlayer-Next 在 Linux 下**默认以 X11（Xwayland）模式启动**（自动附加 `--ozone-platform=x11`）。
+
+若希望在 Wayland 会话下显式切换回原生 Wayland，可在启动参数中加入 `--ozone-platform=wayland`：
 
 开发环境：
 
 ```bash
-pnpm dev -- --ozone-platform=x11
+pnpm dev -- --ozone-platform=wayland
 ```
 
-为安装版长期生效，可修改桌面项，避免每次手动加参数：
+安装版也可通过修改桌面项参数切换显示后端：
 
 **KDE Plasma**
 
 1. 右击 SPlayer-Next 的桌面项 → **编辑应用程序…**；
-2. 在 **命令行参数** 中，把 `%U` 改为 `--ozone-platform=x11 %U`；
+2. 在 **命令行参数** 中，将 `%U` 改为 `--ozone-platform=wayland %U`（或留空使用默认 X11）；
 3. 保存退出。
 
 **其他桌面环境**
 
 1. 找到 SPlayer-Next 的 `.desktop` 文件（通常在 `/usr/share/applications/` 下，文件名为 `top.imsyy.splayer_next.desktop`）；
 2. 复制到 `~/.local/share/applications/`；
-3. 用文本编辑器打开，找到 `Exec=` 开头的行，在可执行文件后追加 `--ozone-platform=x11`，例如：
+3. 用文本编辑器打开，找到 `Exec=` 开头的行，在可执行文件后追加 `--ozone-platform=wayland`，例如：
    ```desktop
-   Exec=/opt/SPlayer-Next/SPlayer-Next --ozone-platform=x11 %U
+   Exec=/opt/SPlayer-Next/SPlayer-Next --ozone-platform=wayland %U
    ```
 4. 保存退出。
 

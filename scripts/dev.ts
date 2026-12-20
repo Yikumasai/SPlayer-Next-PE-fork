@@ -32,6 +32,15 @@ const startElectronVite = (): void => {
   if (args.length > 0) {
     runArgs.push(...args);
   }
+  // Linux 默认走 X11（Xwayland），显式传入 --ozone-platform 时尊重用户参数
+  if (platform === "linux" && !args.some((arg) => arg.startsWith("--ozone-platform"))) {
+    const sepIndex = runArgs.indexOf("--");
+    if (sepIndex !== -1) {
+      runArgs.splice(sepIndex + 1, 0, "--ozone-platform=x11");
+    } else {
+      runArgs.push("--", "--ozone-platform=x11");
+    }
+  }
 
   const electronVite = spawn("electron-vite", runArgs, {
     stdio: "inherit",
