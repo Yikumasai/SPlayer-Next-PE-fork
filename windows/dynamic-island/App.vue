@@ -40,11 +40,11 @@ const MAX_WINDOW_WIDTH = 620;
 const MAX_WINDOW_WIDTH_RATIO = 0.55;
 const MIN_LYRIC_SCALE = 0.78;
 const CARD_BASE_WIDTH = 340;
-const CARD_BASE_HEIGHT = 178;
+const CARD_BASE_HEIGHT = 184;
 const CARD_SUBLINE_EXTRA = 18;
-const WAYLAND_GRIP_WIDTH = 16;
+const WAYLAND_GRIP_WIDTH = 24;
 const HOVER_EXPAND_DELAY_MS = 160;
-const HOVER_COLLAPSE_DELAY_MS = 180;
+const HOVER_COLLAPSE_DELAY_MS = 240;
 
 const { isWayland } = window.api.system;
 
@@ -201,7 +201,10 @@ const getRendererWindowLimit = (): number =>
 
 const fixedContentWidth = computed(
   () =>
-    padX.value * 2 + coverSize.value + gap.value + (isWayland ? WAYLAND_GRIP_WIDTH + gap.value : 0),
+    padX.value +
+    coverSize.value +
+    gap.value +
+    (isWayland ? WAYLAND_GRIP_WIDTH + Math.round(padX.value * 0.5) : padX.value),
 );
 const shapeExtraWidth = computed(() => (notchFusionEnabled.value ? SHAPE_SIDE_OVERHANG * 2 : 0));
 
@@ -842,9 +845,8 @@ onBeforeUnmount(() => {
       :class="{
         'is-expanded': isExpanded,
         'has-compact-control': showCompactPlayBtn,
-        'wayland-interactive': isWayland,
+        'is-wayland': isWayland,
       }"
-      @mouseenter="onRootMouseEnter"
     >
       <IslandExpandedCard
         v-if="isExpanded"
@@ -874,48 +876,58 @@ onBeforeUnmount(() => {
         @seeking-change="isSeekingCard = $event"
       />
       <template v-else>
-        <div class="cover">
-          <img
-            :src="track?.cover || DEFAULT_COVER"
-            alt="cover"
-            draggable="false"
-            decoding="async"
-            @error="($event.target as HTMLImageElement).src = DEFAULT_COVER"
-          />
-        </div>
         <div
-          class="lyric"
-          :class="{ 'is-shrinking': shrinking }"
-          :style="{ width: `${lyricWidth}px`, opacity: lyricOpacity }"
-          @transitionend="onLyricTransitionEnd"
+          class="compact-interactive"
+          :class="{ 'no-drag': isWayland }"
+          @mouseenter="onRootMouseEnter"
         >
+          <div class="cover">
+            <img
+              :src="track?.cover || DEFAULT_COVER"
+              alt="cover"
+              draggable="false"
+              decoding="async"
+              @error="($event.target as HTMLImageElement).src = DEFAULT_COVER"
+            />
+          </div>
           <div
-            class="lyric-scale"
-            :style="
-              notchFusionEnabled
-                ? { width: `${lyricLayoutWidth}px`, transform: `scale(${lyricScale})` }
-                : {}
-            "
+            class="lyric"
+            :class="{ 'is-shrinking': shrinking }"
+            :style="{ width: `${lyricWidth}px`, opacity: lyricOpacity }"
+            @transitionend="onLyricTransitionEnd"
           >
-            <Transition name="lyric-roll">
-              <div :key="lyricContentKey" class="lyric-content">
-                <div class="main-line">
-                  <IslandLyricLine
-                    v-if="fittedDisplayLine"
-                    :line="fittedDisplayLine"
-                    :font-size="fontSize"
-                    :font-weight="config.fontWeight"
-                    :word-by-word="config.wordByWord && wordTimed && !mainTextTruncated"
-                  />
-                  <div v-else class="fallback" :style="{ fontSize: `${fontSize}px` }">
-                    {{ fittedMainText }}
+            <div
+              class="lyric-scale"
+              :style="
+                notchFusionEnabled
+                  ? { width: `${lyricLayoutWidth}px`, transform: `scale(${lyricScale})` }
+                  : {}
+              "
+            >
+              <Transition name="lyric-roll">
+                <div :key="lyricContentKey" class="lyric-content">
+                  <div class="main-line">
+                    <IslandLyricLine
+                      v-if="fittedDisplayLine"
+                      :line="fittedDisplayLine"
+                      :font-size="fontSize"
+                      :font-weight="config.fontWeight"
+                      :word-by-word="config.wordByWord && wordTimed && !mainTextTruncated"
+                    />
+                    <div v-else class="fallback" :style="{ fontSize: `${fontSize}px` }">
+                      {{ fittedMainText }}
+                    </div>
+                  </div>
+                  <div
+                    v-if="showSubLine"
+                    class="sub-line"
+                    :style="{ fontSize: `${subFontSize}px` }"
+                  >
+                    {{ fittedSubText }}
                   </div>
                 </div>
-                <div v-if="showSubLine" class="sub-line" :style="{ fontSize: `${subFontSize}px` }">
-                  {{ fittedSubText }}
-                </div>
-              </div>
-            </Transition>
+              </Transition>
+            </div>
           </div>
         </div>
         <div
@@ -1031,15 +1043,22 @@ onBeforeUnmount(() => {
   z-index: 1;
   display: flex;
   align-items: center;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+}
+.compact-interactive {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
   gap: var(--di-gap);
   min-width: 0;
   height: 100%;
   padding: 0 var(--di-padx);
   box-sizing: border-box;
 }
-/* 原生 Wayland 下整条内容区接收鼠标悬停与点击，避免光标移离封面后丢失悬停 */
-.content.wayland-interactive {
-  -webkit-app-region: no-drag;
+.content.is-wayland .compact-interactive {
+  padding-right: 0;
   cursor: default;
 }
 .content.is-expanded {
@@ -1085,25 +1104,29 @@ onBeforeUnmount(() => {
   user-select: none;
   pointer-events: none;
 }
+/* 必须作为 compact-interactive 的同级节点，避免被父级 no-drag 扣掉拖动区域 */
 .wayland-drag-handle {
   flex: 0 0 auto;
-  width: 16px;
-  height: var(--di-cover);
+  width: 24px;
+  height: 100%;
+  padding-right: calc(var(--di-padx) * 0.5);
+  box-sizing: content-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--di-unplayed);
-  opacity: 0.45;
-  cursor: grab;
+  opacity: 0.55;
+  cursor: move;
   -webkit-app-region: drag;
   transition: opacity 0.15s ease;
 }
 .wayland-drag-handle:hover {
-  opacity: 0.9;
+  opacity: 0.95;
 }
 .wayland-drag-handle :deep(svg) {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
 }
 .compact-play-btn {
   position: absolute;

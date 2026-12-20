@@ -207,7 +207,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="expanded-card" :style="cardStyle">
+  <div class="expanded-card" :class="{ 'is-wayland': isWayland }" :style="cardStyle">
+    <div v-if="isWayland" class="card-drag-bar no-dblclick" title="拖动灵动岛" @dblclick.stop>
+      <span class="card-drag-pill" />
+    </div>
     <div class="card-top">
       <button
         type="button"
@@ -224,11 +227,11 @@ onBeforeUnmount(() => {
           @error="($event.target as HTMLImageElement).src = DEFAULT_COVER"
         />
       </button>
-      <div class="card-meta">
+      <div class="card-meta" :class="{ 'no-drag': isWayland }">
         <div class="card-title">{{ track?.title ?? "SPlayer Next Pro" }}</div>
         <div class="card-artist">{{ track ? artistsText : "未在播放" }}</div>
       </div>
-      <div class="card-utils no-drag">
+      <div class="card-utils">
         <div
           v-if="isWayland"
           class="util-btn drag-handle no-dblclick"
@@ -258,7 +261,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="card-lyric">
+    <div class="card-lyric" :class="{ 'no-drag': isWayland }">
       <div class="card-lyric-main">
         <IslandLyricLine
           v-if="displayLine"
@@ -368,6 +371,33 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
+.expanded-card.is-wayland {
+  padding-top: calc(4px * var(--di-card-scale));
+}
+
+.card-drag-bar {
+  flex: 0 0 auto;
+  height: calc(12px * var(--di-card-scale));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: move;
+  -webkit-app-region: drag;
+}
+
+.card-drag-pill {
+  width: calc(34px * var(--di-card-scale));
+  height: calc(3px * var(--di-card-scale));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--di-played) 32%, transparent);
+  pointer-events: none;
+  transition: background-color 0.15s ease;
+}
+
+.card-drag-bar:hover .card-drag-pill {
+  background: color-mix(in srgb, var(--di-played) 65%, transparent);
+}
+
 .no-drag {
   -webkit-app-region: no-drag;
 }
@@ -377,8 +407,12 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  cursor: grab;
+  cursor: move;
   -webkit-app-region: drag;
+}
+
+.drag-handle :deep(svg) {
+  pointer-events: none;
 }
 
 .drag-handle:hover {

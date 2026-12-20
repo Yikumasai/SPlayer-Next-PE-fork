@@ -191,7 +191,7 @@ describe("灵动岛悬停交互与控制卡片", () => {
     expect(wrapper.get(".card-artist").text()).toBe("周杰伦");
     expect(wrapper.get(".card-lyric").text()).toContain("사실은 널 사랑해");
     expect(wrapper.get(".card-lyric-sub").text()).toBe("其实我爱你");
-    expect(setHeight).toHaveBeenLastCalledWith(196);
+    expect(setHeight).toHaveBeenLastCalledWith(202);
 
     await wrapper.get(".play-btn").trigger("click");
     expect(dispatch).toHaveBeenCalledWith("pause");
@@ -245,7 +245,7 @@ describe("灵动岛悬停交互与控制卡片", () => {
     expect(dispatch).toHaveBeenCalledWith("seekTo", { position: 113_000 });
 
     // 松开后延迟收起，并恢复紧凑高度
-    vi.advanceTimersByTime(200);
+    vi.advanceTimersByTime(260);
     await nextTick();
     expect(wrapper.find(".expanded-card").exists()).toBe(false);
     expect(setHeight).toHaveBeenLastCalledWith(56);
@@ -291,18 +291,22 @@ describe("灵动岛悬停交互与控制卡片", () => {
     wrapper.unmount();
   });
 
-  it("原生 Wayland 下整条内容区响应悬停并保留独立拖动手柄、双击唤起和右键菜单", async () => {
-    const { wrapper, focusMainWindow, showContextMenu } = await mountIsland({
+  it("原生 Wayland 下交互区与拖动区为同级节点，避免父级 no-drag 吞掉拖动区域", async () => {
+    const { wrapper, focusMainWindow, showContextMenu, emitConfig } = await mountIsland({
       expandOnHover: false,
       isWayland: true,
     });
 
     const root = wrapper.get(".root");
     const content = wrapper.get(".content");
-    expect(content.classes("wayland-interactive")).toBe(true);
-    expect(wrapper.find(".wayland-drag-handle").exists()).toBe(true);
+    const interactive = wrapper.get(".compact-interactive");
+    const dragHandle = wrapper.get(".wayland-drag-handle");
 
-    await content.trigger("mouseenter");
+    expect(content.classes("no-drag")).toBe(false);
+    expect(interactive.classes("no-drag")).toBe(true);
+    expect(dragHandle.element.closest(".no-drag")).toBeNull();
+
+    await interactive.trigger("mouseenter");
     await nextTick();
     expect(wrapper.find(".compact-play-btn").exists()).toBe(true);
 
@@ -318,9 +322,18 @@ describe("灵动岛悬停交互与控制卡片", () => {
     await root.trigger("contextmenu");
     expect(showContextMenu).toHaveBeenCalledTimes(1);
 
-    await root.trigger("mouseleave");
+    // 展开卡片后，顶部拖动条与拖动手柄均不位于任何 no-drag 祖先内
+    emitConfig({ expandOnHover: true });
     await nextTick();
-    expect(wrapper.find(".compact-play-btn").exists()).toBe(false);
+    vi.advanceTimersByTime(170);
+    await nextTick();
+    expect(wrapper.get(".card-drag-bar").element.closest(".no-drag")).toBeNull();
+    expect(wrapper.get(".drag-handle").element.closest(".no-drag")).toBeNull();
+
+    await root.trigger("mouseleave");
+    vi.advanceTimersByTime(260);
+    await nextTick();
+    expect(wrapper.find(".expanded-card").exists()).toBe(false);
 
     wrapper.unmount();
   });
