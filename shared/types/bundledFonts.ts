@@ -2,7 +2,8 @@
 export const BUNDLED_FONT_FILES = {
   regular: "微软雅黑.ttf",
   bold: "微软雅黑粗体.ttf",
-  korean: "AppleSDGothicNeo-Bold.ttf",
+  korean: "AppleSDGothicNeo-Black.ttf",
+  koreanBold: "AppleSDGothicNeo-Bold.ttf",
   latin: "blinkmacsystemfont-black.ttf",
 } as const;
 

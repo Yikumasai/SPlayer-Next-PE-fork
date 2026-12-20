@@ -2,6 +2,7 @@ import { BrowserWindow, screen } from "electron";
 import { join } from "path";
 import { is } from "@electron-toolkit/utils";
 import { createWindow } from "./create";
+import { isWayland } from "./wayland";
 import { store } from "@main/store";
 import { broadcast } from "@main/utils/broadcast";
 import { isMac } from "@main/utils/config";
@@ -194,8 +195,9 @@ const isCursorInsideBounds = (): boolean => {
   );
 };
 
+/** 仅在支持全局光标坐标时轮询非遮挡区域 */
 const startCursorPolling = (): void => {
-  if (cursorPollTimer) return;
+  if (isWayland || cursorPollTimer) return;
   lastCursorInside = isCursorInsideBounds();
   dynamicIslandWindow?.webContents.send("dynamicIsland:cursorInside", lastCursorInside);
   cursorPollTimer = setInterval(() => {
@@ -239,13 +241,12 @@ export const applyDynamicIslandNonOcclusive = (enabled: boolean): void => {
 };
 
 /**
- * 切换"吸附是否居中"配置后，立即重新对齐窗口
- * - 切到居中：清掉 saved.x，重新居中到当前屏
- * - 切到非居中：把当前位置写入 saved，方便下次启动恢复
+ * 切换吸附居中时同步当前屏幕的窗口位置
+ * @param snapCentered - 是否居中吸附
  */
 export const applyDynamicIslandSnapCentered = (snapCentered: boolean): void => {
   const win = getDynamicIslandWindow();
-  if (!win) return;
+  if (!win || isWayland) return;
   const saved = store.get("windowStates.dynamicIsland");
   if (saved.mode !== "snapped") return;
 
@@ -309,9 +310,8 @@ export const applyDynamicIslandNotchFusion = (enabled: boolean): void => {
 };
 
 /**
- * 应用窗口高度：渲染端上报"基准高度 × 缩放（× 行数）"算出的最终高度
- * 主进程仅做安全 clamp，不再硬编码具体值
- * 吸附态走 computeSnappedPos 贴合真实刘海；浮动态保持当前 x/y
+ * 更新窗口高度，原生 Wayland 保留桌面环境管理的位置
+ * @param height - 渲染端计算的最终高度
  */
 export const applyDynamicIslandHeight = (height: number): void => {
   const win = getDynamicIslandWindow();
@@ -319,7 +319,9 @@ export const applyDynamicIslandHeight = (height: number): void => {
   const h = clampHeight(height);
   cachedSize.height = h;
   const saved = store.get("windowStates.dynamicIsland");
-  if (saved.mode === "snapped") {
+  if (isWayland) {
+    win.setSize(cachedSize.width, h);
+  } else if (saved.mode === "snapped") {
     const pos = computeSnappedPos();
     win.setBounds({ x: pos.x, y: pos.y, width: cachedSize.width, height: h });
   } else {
@@ -330,9 +332,8 @@ export const applyDynamicIslandHeight = (height: number): void => {
 };
 
 /**
- * 应用窗口宽度：渲染端上报目标宽度后立即 resize
- * snapped 模式重算 x 居中；floating 模式保持中心点不变
- * 上限按当前屏 bounds 裁剪，避免长歌词撑出屏幕
+ * 按屏幕宽度限制窗口尺寸，原生 Wayland 只调整大小
+ * @param width - 渲染端计算的目标宽度
  */
 export const applyDynamicIslandWidth = (width: number): void => {
   const win = getDynamicIslandWindow();
@@ -346,7 +347,9 @@ export const applyDynamicIslandWidth = (width: number): void => {
   const oldWidth = cachedSize.width;
   cachedSize.width = newWidth;
   const saved = store.get("windowStates.dynamicIsland");
-  if (saved.mode === "snapped") {
+  if (isWayland) {
+    win.setSize(newWidth, cachedSize.height);
+  } else if (saved.mode === "snapped") {
     const pos = computeSnappedPos(display);
     win.setBounds({ x: pos.x, y: pos.y, width: newWidth, height: cachedSize.height });
   } else {
@@ -408,6 +411,13 @@ export const moveDynamicIslandWindow = (x: number, y: number): void => {
   broadcastMode(ty <= snapY ? "snapped" : "floating");
 };
 
+/**
+ * 读取当前显示后端支持的灵动岛模式
+ * @returns 原生 Wayland 固定浮动，其他后端使用已保存的模式
+ */
+export const getDynamicIslandMode = (): "floating" | "snapped" =>
+  isWayland || store.get("windowStates.dynamicIsland").mode === "floating" ? "floating" : "snapped";
+
 /** 当前广播过的吸附模式，用于跨阈值时去抖 */
 let lastBroadcastMode: "snapped" | "floating" | null = null;
 
@@ -420,13 +430,11 @@ const broadcastMode = (mode: "snapped" | "floating"): void => {
 };
 
 /**
- * 拖拽结束时判定吸附
- * 落点 y 距离顶部 < SNAP_THRESHOLD 则吸附
- * 否则记录 floating + 当前坐标
+ * 拖动结束后记录吸附模式和位置，跳过无法读取坐标的 Wayland 会话
  */
 export const saveDynamicIslandState = (): void => {
   const win = getDynamicIslandWindow();
-  if (!win) return;
+  if (!win || isWayland) return;
   const b = win.getBounds();
   // 用窗口中心点找最近显示器，避免 x 超出屏幕时 getDisplayMatching 选错屏
   const display = screen.getDisplayNearestPoint({
@@ -475,7 +483,10 @@ export const saveDynamicIslandState = (): void => {
   }
 };
 
-/** 创建灵动岛窗口，如果窗口已存在则显示并聚焦 */
+/**
+ * 创建或显示灵动岛窗口
+ * @returns 当前灵动岛窗口
+ */
 export const createDynamicIslandWindow = (): BrowserWindow => {
   if (dynamicIslandWindow && !dynamicIslandWindow.isDestroyed()) {
     dynamicIslandWindow.show();
@@ -498,8 +509,11 @@ export const createDynamicIslandWindow = (): BrowserWindow => {
       DYNAMIC_ISLAND_BASE_HEIGHT * config.scale,
   );
 
-  let initialPos: { x: number; y: number };
-  if (floatingPos) {
+  let initialPos: { x: number; y: number } | undefined;
+  if (isWayland) {
+    // 由合成器决定初始位置，不改写 X11 保存的吸附状态
+    initialPos = undefined;
+  } else if (floatingPos) {
     // 保存的 floating 位置可能已不在任何屏幕内（拔副屏、改分辨率等），按所在屏 workArea 纠正
     const display = screen.getDisplayNearestPoint({
       x: floatingPos.x + Math.round(cachedSize.width / 2),
@@ -534,8 +548,7 @@ export const createDynamicIslandWindow = (): BrowserWindow => {
     height: cachedSize.height,
     minWidth: 1,
     minHeight: 1,
-    x: initialPos.x,
-    y: initialPos.y,
+    ...initialPos,
     title: "Dynamic Island",
     frame: false,
     transparent: true,
@@ -567,9 +580,8 @@ export const createDynamicIslandWindow = (): BrowserWindow => {
     if (!dynamicIslandWindow) return;
     dynamicIslandWindow.webContents.setZoomFactor(1.0);
     // 重播 mode，修复 HMR 刷新后 mode 丢失
-    const currentSaved = store.get("windowStates.dynamicIsland");
     lastBroadcastMode = null;
-    broadcastMode(currentSaved.mode === "floating" ? "floating" : "snapped");
+    broadcastMode(getDynamicIslandMode());
   });
 
   dynamicIslandWindow.once("ready-to-show", () => {

@@ -288,6 +288,7 @@ const api = {
   system: {
     installType: getInstallType(),
     platform: process.platform,
+    isWayland: process.argv.includes("--splayer-wayland"),
     lyricFonts: getLyricFonts(resolve(import.meta.dirname, "../.."), location.protocol),
     osInfo: {
       type: os.type(),

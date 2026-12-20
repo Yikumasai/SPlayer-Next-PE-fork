@@ -1,9 +1,11 @@
 import { BrowserWindow, BrowserWindowConstructorOptions, nativeTheme } from "electron";
 import { join } from "path";
 import icon from "../../../public/icons/favicon.png?asset";
+import { isWayland } from "./wayland";
 
 /**
- * 获取默认窗口配置
+ * 获取默认窗口配置，同步主进程判定的显示后端
+ * @returns 各窗口共享的创建参数
  */
 const getDefaultOptions = (): BrowserWindowConstructorOptions => ({
   title: "SPlayer Next Pro",
@@ -18,6 +20,7 @@ const getDefaultOptions = (): BrowserWindowConstructorOptions => ({
   icon,
   webPreferences: {
     preload: join(__dirname, "../preload/index.mjs"),
+    additionalArguments: isWayland ? ["--splayer-wayland"] : [],
     sandbox: false,
     // 关闭 WebGL
     webgl: false,

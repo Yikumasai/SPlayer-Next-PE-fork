@@ -72,7 +72,9 @@ window-rule {
 }
 ```
 
-If normal mouse dragging does not work, enable **Settings → External Lyrics → Desktop Lyrics → Use CSS dragging**. Otherwise, use the compositor shortcut, such as Meta + left mouse button in KWin or Alt + left mouse button in Mutter.
+On native Wayland the desktop environment handles dragging automatically. In **Settings → External Lyrics**, turn off **Lock Window** for desktop lyrics or **Non-Occlusive Mode** for the island. Drag the lyric text or the island. The top toolbar on desktop lyrics remains available for its buttons.
+
+The compositor chooses the initial position and the island opens in floating mode. Use Xwayland for snapping and position memory. If dragging is restricted, try the compositor's window move shortcut, such as Meta + left mouse button in KWin.
 
 Click-through while locked is a known issue; Xwayland may help.
 

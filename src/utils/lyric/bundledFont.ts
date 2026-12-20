@@ -3,32 +3,32 @@ import type { BundledFontKey } from "@shared/types/bundledFonts";
 /** 独立族名避免和系统字体重名，沿用已保存的微软雅黑选项 */
 export const LYRIC_YAHEI = "SPlayer YaHei";
 export const LYRIC_YAHEI_BOLD = "SPlayer YaHei Bold";
-export const LYRIC_KOREAN = "SPlayer Apple SD Gothic Neo Bold";
+export const LYRIC_KOREAN = "SPlayer Apple SD Gothic Neo";
+export const LYRIC_KOREAN_BOLD = "SPlayer Apple SD Gothic Neo Bold";
+export const LYRIC_KOREAN_BLACK = "SPlayer Apple SD Gothic Neo Black";
 export const LYRIC_LATIN = "SPlayer BlinkMacSystemFont Black";
 
 const fonts = globalThis.window?.api?.system?.lyricFonts;
 export const bundledFamilies = {
   regular: fonts?.regular && LYRIC_YAHEI,
   bold: fonts?.bold && LYRIC_YAHEI_BOLD,
-  korean: fonts?.korean && LYRIC_KOREAN,
+  korean: fonts?.korean && LYRIC_KOREAN_BLACK,
+  koreanBold: fonts?.koreanBold && LYRIC_KOREAN_BOLD,
   latin: fonts?.latin && LYRIC_LATIN,
 } satisfies Record<BundledFontKey, string | undefined>;
 
 if (fonts) {
+  const hangul = "U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7A3, U+D7B0-D7FF, U+FFA0-FFDC";
   // 限制韩文、拉丁文覆盖范围，避免混合行中的汉字和其他字母被整行替换
   const faces: [string, string | undefined, FontFaceDescriptors][] = [
     [LYRIC_YAHEI, fonts.regular, { weight: "400" }],
     [LYRIC_YAHEI, fonts.regular && fonts.bold, { weight: "700" }],
     [LYRIC_YAHEI_BOLD, fonts.bold, { weight: "700" }],
-    [
-      LYRIC_KOREAN,
-      fonts.korean,
-      {
-        weight: "700",
-        unicodeRange:
-          "U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7A3, U+D7B0-D7FF, U+FFA0-FFDC",
-      },
-    ],
+    // 默认字体独立注册，主歌词的 700 字重不会把韩文默认值切回 Bold
+    [LYRIC_KOREAN_BLACK, fonts.korean, { weight: "900", unicodeRange: hangul }],
+    [LYRIC_KOREAN_BOLD, fonts.koreanBold, { weight: "700", unicodeRange: hangul }],
+    [LYRIC_KOREAN, fonts.korean, { weight: "900", unicodeRange: hangul }],
+    [LYRIC_KOREAN, fonts.koreanBold, { weight: "700", unicodeRange: hangul }],
     [
       LYRIC_LATIN,
       fonts.latin,
@@ -53,10 +53,13 @@ const aliases = new Map<string, BundledFontKey>([
   ["microsoft yahei bold", "bold"],
   ["微软雅黑粗体", "bold"],
   ["微软雅黑 bold", "bold"],
-  ["applesdgothicneob00", "korean"],
+  ["applesdgothicneoh00", "korean"],
   ["apple sd gothic neo", "korean"],
-  ["apple sd gothic neo bold", "korean"],
-  ["applesdgothicneo-bold", "korean"],
+  ["apple sd gothic neo black", "korean"],
+  ["applesdgothicneo-black", "korean"],
+  ["applesdgothicneob00", "koreanBold"],
+  ["apple sd gothic neo bold", "koreanBold"],
+  ["applesdgothicneo-bold", "koreanBold"],
   ["blinkmacsystemfont", "latin"],
   ["blinkmacsystemfont black", "latin"],
   ["blink macsystem font black", "latin"],
@@ -99,7 +102,11 @@ export const lyricFontFamily = (family = ""): string | undefined => {
   return bundledFamilies.regular ? `"${LYRIC_YAHEI}", sans-serif` : undefined;
 };
 
-const defaultLyrics = [bundledFamilies.latin, bundledFamilies.korean, bundledFamilies.bold]
+const defaultLyrics = [
+  bundledFamilies.latin,
+  bundledFamilies.korean ?? bundledFamilies.koreanBold,
+  bundledFamilies.bold,
+]
   .filter(Boolean)
   .map((family) => `"${family}"`);
 

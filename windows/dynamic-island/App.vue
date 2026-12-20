@@ -62,6 +62,7 @@ const { track, lyric, wordTimed, primaryIndex } = useNowPlayingSync({
   pickIndex: pickAdvanceOnEndIndex,
   logTag: "dynamic-island",
 });
+const cssDragEnabled = computed(() => window.api.system.isWayland || config.useCSSDrag);
 const { onRootPointerDown } = useDragWindow();
 
 /* 窗口模式 */
@@ -489,7 +490,6 @@ const rootStyle = computed(() => ({
   "--di-snap-radius": `${snapRadius.value}px`,
   "--di-lyric-scale": lyricScale.value,
   fontFamily: fontFamily.value,
-  "-webkit-app-region": config.useCSSDrag ? "drag" : "no-drag",
 }));
 
 const syncViewportSize = (): void => {
@@ -582,13 +582,14 @@ onBeforeUnmount(() => {
     :class="[
       mode === 'snapped' ? 'is-snapped' : 'is-floating',
       {
+        'native-drag': cssDragEnabled && !config.nonOcclusive,
         'is-hidden': config.nonOcclusive && hovering,
         'is-notch-fusion': notchFusionEnabled,
         'is-smooth': config.transition === 'smooth',
       },
     ]"
     :style="rootStyle"
-    @pointerdown="onRootPointerDown"
+    @pointerdown="!cssDragEnabled && !config.nonOcclusive && onRootPointerDown($event)"
   >
     <svg
       v-if="notchFusionEnabled"
@@ -659,6 +660,9 @@ onBeforeUnmount(() => {
   transition:
     border-radius 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
     opacity 0.2s ease-out;
+}
+.root.native-drag {
+  -webkit-app-region: drag;
 }
 /* opacity 不影响穿透判定，鼠标离开物理区域后自然恢复 */
 .root.is-hidden {

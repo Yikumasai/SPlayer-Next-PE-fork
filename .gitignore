@@ -43,10 +43,11 @@ android/app/build/
 android/local.properties
 android/app/src/main/assets/web/
 
-# 只跟踪随应用发布的四份字体
+# 只跟踪随应用发布的字体
 /resources/lyric-fonts/*
 !/resources/lyric-fonts/README.md
 !/resources/lyric-fonts/微软雅黑.ttf
 !/resources/lyric-fonts/微软雅黑粗体.ttf
 !/resources/lyric-fonts/AppleSDGothicNeo-Bold.ttf
+!/resources/lyric-fonts/AppleSDGothicNeo-Black.ttf
 !/resources/lyric-fonts/blinkmacsystemfont-black.ttf

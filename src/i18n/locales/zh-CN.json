@@ -1680,7 +1680,7 @@
     },
     "desktopLyricUseCSSDrag": {
       "label": "使用 CSS 拖拽",
-      "description": "使用 CSS -webkit-app-region 拖拽，在 Wayland 环境建议启用"
+      "description": "由系统处理窗口拖动，原生 Wayland 下自动启用"
     },
     "dynamicIslandEnabled": {
       "label": "开启灵动岛",
@@ -1738,11 +1738,11 @@
     },
     "dynamicIslandNonOcclusive": {
       "label": "非遮挡模式",
-      "description": "鼠标穿透窗口，悬停时隐藏内容"
+      "description": "鼠标穿透窗口，移动灵动岛前请先关闭。系统支持时，悬停会隐藏内容"
     },
     "dynamicIslandUseCSSDrag": {
       "label": "使用 CSS 拖拽",
-      "description": "使用 CSS -webkit-app-region 拖拽，在 Wayland 环境建议启用"
+      "description": "由系统处理窗口拖动，原生 Wayland 下自动启用"
     },
     "taskbarLyricEnabled": {
       "label": "开启任务栏歌词",
@@ -2009,8 +2009,12 @@
       "description": "隐藏播放栏的空间声场快捷入口，仍可在播放器设置中打开"
     },
     "fontConfig": {
-      "bundledYaHei": "微软雅黑（内置）",
-      "bundledYaHeiBold": "微软雅黑粗体",
+      "bundledYaHei": "微软雅黑（默认）",
+      "bundledYaHeiBold": "微软雅黑粗体（默认）",
+      "bundledKoreanFamily": "Apple SD Gothic Neo（默认）",
+      "bundledKorean": "Apple SD Gothic Neo Black（默认）",
+      "bundledKoreanBold": "Apple SD Gothic Neo Bold（默认）",
+      "bundledLatin": "BlinkMacSystemFont Black（默认）",
       "label": "字体配置",
       "description": "统一配置应用、歌词和外部歌词窗口的字体",
       "title": "字体配置",

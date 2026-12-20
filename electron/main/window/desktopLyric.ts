@@ -2,6 +2,7 @@ import { BrowserWindow, screen } from "electron";
 import { join } from "path";
 import { is } from "@electron-toolkit/utils";
 import { createWindow } from "./create";
+import { isWayland } from "./wayland";
 import { setTrayDesktopLyric } from "@main/services/tray";
 import { store } from "@main/store";
 import { broadcast } from "@main/utils/broadcast";
@@ -61,9 +62,12 @@ const isPointInsideUnlockButton = (x: number, y: number): boolean => {
   );
 };
 
-/** 判断系统光标是否位于解锁按钮区域 */
+/**
+ * 判断系统光标是否位于解锁按钮区域
+ * @returns 当前是否可从全局坐标命中解锁按钮
+ */
 const isCursorInsideUnlockButton = (): boolean => {
-  if (!desktopLyricWindow || desktopLyricWindow.isDestroyed()) return false;
+  if (isWayland || !desktopLyricWindow || desktopLyricWindow.isDestroyed()) return false;
   const cursor = screen.getCursorScreenPoint();
   const content = desktopLyricWindow.getContentBounds();
   return isPointInsideUnlockButton(cursor.x - content.x, cursor.y - content.y);
@@ -109,14 +113,13 @@ const stopCursorPolling = (): void => {
   }
 };
 
-/** 保存窗口状态 */
+/** 保存窗口尺寸，避免用 Wayland 返回的零坐标覆盖其他会话的位置 */
 const saveWindowState = (): void => {
   if (!desktopLyricWindow || desktopLyricWindow.isDestroyed()) return;
   const { x, y } = desktopLyricWindow.getBounds();
   store.set("windowStates.desktopLyric", {
     ...store.get("windowStates.desktopLyric"),
-    x,
-    y,
+    ...(!isWayland && { x, y }),
     width: cachedSize.width,
     height: cachedSize.height,
   });
@@ -191,7 +194,7 @@ export const applyDesktopLyricHeight = (height: number): void => {
 
 /**
  * 根据排列方向更新桌面歌词窗口尺寸约束
- * 横排时锁高宽自由，竖排时锁宽高自由；方向变化时自动翻转长宽并约束在当前屏幕内
+ * 横竖排切换时翻转长宽，原生 Wayland 由桌面环境控制位置
  * @param orientation - 排列方向
  * @param fixedSize - 锁定边尺寸（px）
  */
@@ -253,13 +256,17 @@ export const applyDesktopLyricLayout = (
   // 先放宽旧约束再 setBounds，避免横竖排互换时旧的 min/max 限制截断目标尺寸
   win.setMinimumSize(1, 1);
   win.setMaximumSize(MAX_LONG_SIDE, MAX_LONG_SIDE);
-  win.setBounds({ x: nextX, y: nextY, width: nextWidth, height: nextHeight });
+  if (isWayland) win.setSize(nextWidth, nextHeight);
+  else win.setBounds({ x: nextX, y: nextY, width: nextWidth, height: nextHeight });
   win.setMinimumSize(minWidth, minHeight);
   win.setMaximumSize(maxWidth, maxHeight);
   saveWindowState();
 };
 
-/** 创建桌面歌词窗口，如果窗口已存在则显示并聚焦 */
+/**
+ * 创建或显示桌面歌词窗口
+ * @returns 当前桌面歌词窗口
+ */
 export const createDesktopLyricWindow = (): BrowserWindow => {
   if (desktopLyricWindow && !desktopLyricWindow.isDestroyed()) {
     desktopLyricWindow.show();
@@ -288,7 +295,7 @@ export const createDesktopLyricWindow = (): BrowserWindow => {
   desktopLyricWindow = createWindow({
     width: initialWidth,
     height: initialHeight,
-    ...(saved.x !== null && saved.y !== null ? { x: saved.x, y: saved.y } : {}),
+    ...(!isWayland && saved.x !== null && saved.y !== null ? { x: saved.x, y: saved.y } : {}),
     minWidth: isVertical ? initialWidth : MIN_LONG_SIDE,
     maxWidth: isVertical ? initialWidth : MAX_LONG_SIDE,
     minHeight: isVertical ? MIN_LONG_SIDE : initialHeight,
@@ -342,7 +349,7 @@ export const createDesktopLyricWindow = (): BrowserWindow => {
     cachedSize.height = b.height;
     desktopLyricWindow.show();
     desktopLyricWindow.setAlwaysOnTop(config.alwaysOnTop, "screen-saver");
-    startCursorPolling();
+    if (!isWayland) startCursorPolling();
   });
 
   if (config.locked) {

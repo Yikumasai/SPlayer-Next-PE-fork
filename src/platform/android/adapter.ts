@@ -326,6 +326,7 @@ export const createAndroidWindowApi = (win: Window): Window["api"] => {
     system: {
       installType: "portable",
       platform: "android" as unknown as NodeJS.Platform,
+      isWayland: false,
       osInfo: {
         type: "Android",
         arch: "arm64",

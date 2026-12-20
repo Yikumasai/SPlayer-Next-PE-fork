@@ -43,9 +43,12 @@ const { track, lyric, wordTimed, playing, primaryIndex } = useNowPlayingSync({
   pickIndex: pickPrimaryIndex,
   logTag: "desktop-lyric",
 });
-const cssDragEnabled = computed(() => config.useCSSDrag && isLinux);
+// 原生 Wayland 不提供全局窗口坐标，交给合成器拖动，工具栏单独接收鼠标事件
+const { isWayland } = window.api.system;
+const cssDragEnabled = computed(() => isWayland || (config.useCSSDrag && isLinux));
 const { onRootPointerDown } = useDragWindow(() => config.locked || cssDragEnabled.value);
-const { isHovered } = useHoverState();
+const header = ref<HTMLElement | null>(null);
+const isHovered = isWayland ? useElementHover(header) : useHoverState().isHovered;
 const lockButton = ref<HTMLButtonElement | null>(null);
 
 /**
@@ -160,7 +163,6 @@ const rootStyle = computed(() => ({
   "--dl-mask-pad-x": `${config.fontSize * 0.4}px`,
   "--dl-anim": config.animation ? "0.4s" : "0s",
   fontFamily: lyricFontFamily(config.fontFamily),
-  "-webkit-app-region": !config.locked && cssDragEnabled.value ? "drag" : "no-drag",
 }));
 
 /** 常驻信息文字对齐 */
@@ -256,7 +258,12 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="root"
-    :class="{ hovered: isHovered, locked: config.locked, vertical: isVertical }"
+    :class="{
+      hovered: isHovered,
+      locked: config.locked,
+      vertical: isVertical,
+      'native-drag': !config.locked && cssDragEnabled,
+    }"
     :style="rootStyle"
     @pointerdown="onRootPointerDown"
   >
@@ -271,7 +278,7 @@ onBeforeUnmount(() => {
         <div v-if="artistsText" class="artist">{{ artistsText }}</div>
       </div>
     </div>
-    <div class="header">
+    <div ref="header" class="header" :class="{ wayland: isWayland }">
       <div class="header-section header-left">
         <button class="header-btn logo-btn" @click="onHeaderAction('focus-main')">
           <svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
@@ -397,6 +404,9 @@ onBeforeUnmount(() => {
   cursor: move;
   transition: background-color 0.2s ease;
 }
+.root.native-drag {
+  -webkit-app-region: drag;
+}
 .root.locked {
   cursor: default;
 }
@@ -413,6 +423,10 @@ onBeforeUnmount(() => {
   padding: 0 12px;
   box-sizing: border-box;
   color: #fff;
+}
+.header.wayland {
+  -webkit-app-region: no-drag;
+  cursor: default;
 }
 .header-btn,
 .song-info {

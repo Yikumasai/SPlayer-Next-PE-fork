@@ -8,7 +8,6 @@ import {
 import { useSettingsStore } from "@/stores/settings";
 import { useSystemFonts } from "@/composables/useSystemFonts";
 import { bundledFamilies } from "@/utils/lyric/bundledFont";
-import type { BundledFontKey } from "@shared/types/bundledFonts";
 import IconLucideRotateCcw from "~icons/lucide/rotate-ccw";
 
 defineOptions({ inheritAttrs: false });
@@ -86,11 +85,13 @@ const TARGET_DEFS: Array<{ key: FontDraftKey; group: FontGroup }> = [
 
 const GROUP_ORDER: FontGroup[] = ["general", "appLyric", "externalLyric"];
 
-const bundledLabels = computed<Record<BundledFontKey, string>>(() => ({
+const bundledLabels = computed(() => ({
   regular: t("settings.fontConfig.bundledYaHei"),
   bold: t("settings.fontConfig.bundledYaHeiBold"),
-  korean: "Apple SD Gothic Neo Bold",
-  latin: "BlinkMacSystemFont Black",
+  koreanFamily: t("settings.fontConfig.bundledKoreanFamily"),
+  korean: t("settings.fontConfig.bundledKorean"),
+  koreanBold: t("settings.fontConfig.bundledKoreanBold"),
+  latin: t("settings.fontConfig.bundledLatin"),
 }));
 
 /** 分组目标 */
@@ -111,8 +112,10 @@ const groupedTargets = computed<Array<{ group: FontGroup; items: FontTarget[] }>
       defaultLabel = t("settings.fontConfig.useLyric");
       if (!draft.lyric) {
         if (key === "lyricChinese" && bundledFamilies.bold) defaultLabel = bundledLabels.value.bold;
-        if (key === "lyricKorean" && bundledFamilies.korean)
-          defaultLabel = bundledLabels.value.korean;
+        if (key === "lyricKorean") {
+          if (bundledFamilies.korean) defaultLabel = bundledLabels.value.korean;
+          else if (bundledFamilies.koreanBold) defaultLabel = bundledLabels.value.koreanBold;
+        }
         if (key === "lyricLatin" && bundledFamilies.latin) defaultLabel = bundledLabels.value.latin;
       }
     } else if (bundledFamilies.regular && key !== "taskbarLyric") {

@@ -1680,7 +1680,7 @@
     },
     "desktopLyricUseCSSDrag": {
       "label": "Enable CSS Drag",
-      "description": "Enable CSS-based drag, recommended for Wayland environments"
+      "description": "Let the system handle dragging. Enabled automatically on native Wayland"
     },
     "dynamicIslandEnabled": {
       "label": "Enable Dynamic Island",
@@ -1738,11 +1738,11 @@
     },
     "dynamicIslandNonOcclusive": {
       "label": "Non-Occlusive Mode",
-      "description": "Click-through window; hide on hover"
+      "description": "Pass clicks through and hide on hover where supported. Turn this off to move the island"
     },
     "dynamicIslandUseCSSDrag": {
       "label": "Enable CSS Drag",
-      "description": "Enable CSS-based drag, recommended for Wayland environments"
+      "description": "Let the system handle dragging. Enabled automatically on native Wayland"
     },
     "taskbarLyricEnabled": {
       "label": "Enable Taskbar Lyric",
@@ -2009,8 +2009,12 @@
       "description": "Hide the Spatial Scene shortcut button in the player bar"
     },
     "fontConfig": {
-      "bundledYaHei": "Microsoft YaHei (bundled)",
-      "bundledYaHeiBold": "Microsoft YaHei Bold",
+      "bundledYaHei": "Microsoft YaHei (default)",
+      "bundledYaHeiBold": "Microsoft YaHei Bold (default)",
+      "bundledKoreanFamily": "Apple SD Gothic Neo (default)",
+      "bundledKorean": "Apple SD Gothic Neo Black (default)",
+      "bundledKoreanBold": "Apple SD Gothic Neo Bold (default)",
+      "bundledLatin": "BlinkMacSystemFont Black (default)",
       "label": "Font Settings",
       "description": "Configure fonts for the app, lyrics, and external lyric windows",
       "title": "Font Settings",

@@ -1,5 +1,4 @@
 import { app, dialog, ipcMain } from "electron";
-import { store } from "@main/store";
 import { isWin } from "@main/utils/config";
 import { coreLog } from "@main/utils/logger";
 import { setPlayerExpanded } from "@main/utils/powerBlocker";
@@ -15,6 +14,7 @@ import {
   toggleDynamicIslandWindow,
   closeDynamicIslandWindow,
   getDynamicIslandWindow,
+  getDynamicIslandMode,
   moveDynamicIslandWindow,
   saveDynamicIslandState,
   applyDynamicIslandWidth,
@@ -131,10 +131,7 @@ export const registerWindowIpc = (onStartupComplete: () => void): void => {
   });
 
   // 灵动岛查询当前吸附模式
-  ipcMain.handle("dynamicIsland:getMode", () => {
-    const saved = store.get("windowStates.dynamicIsland");
-    return saved.mode === "floating" ? "floating" : "snapped";
-  });
+  ipcMain.handle("dynamicIsland:getMode", () => getDynamicIslandMode());
 
   // 任务栏歌词仅在 Windows 注册
   if (isWin) {

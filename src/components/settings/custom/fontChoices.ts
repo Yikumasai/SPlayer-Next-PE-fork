@@ -1,6 +1,13 @@
 import type { SComboboxOption } from "@/components/ui/SCombobox.vue";
 import type { SystemFontFamily } from "@shared/types/systemFonts";
-import { bundledFamilies, LYRIC_YAHEI, LYRIC_YAHEI_BOLD } from "@/utils/lyric/bundledFont";
+import {
+  bundledFamilies,
+  LYRIC_YAHEI,
+  LYRIC_YAHEI_BOLD,
+  LYRIC_KOREAN,
+  LYRIC_KOREAN_BOLD,
+  LYRIC_KOREAN_BLACK,
+} from "@/utils/lyric/bundledFont";
 import type { BundledFontKey } from "@shared/types/bundledFonts";
 
 interface Family extends SystemFontFamily {
@@ -23,19 +30,27 @@ const weightNames: Record<number, string> = {
 };
 
 /**
- * 将内置常规和粗体合为一个可展开的字体族
+ * 将同一内置字体的不同字重合为一个可展开的字体族
  * @param labels - 本地化的内置字体名
  * @returns 当前可用的内置字体
  */
-export const bundledFontChoices = (labels: Record<BundledFontKey, string>): Family[] => {
-  const { regular, bold, korean, latin } = bundledFamilies;
+export const bundledFontChoices = (
+  labels: Record<BundledFontKey | "koreanFamily", string>,
+): Family[] => {
+  const { regular, bold, korean, koreanBold, latin } = bundledFamilies;
   const families: Family[] = [];
   if (regular) {
     families.push({ family: regular, label: labels.regular, weights: bold ? [400, 700] : [400] });
   } else if (bold) {
     families.push({ family: bold, label: labels.bold, weights: [700] });
   }
-  if (korean) families.push({ family: korean, label: labels.korean, weights: [700] });
+  if (korean && koreanBold) {
+    families.push({ family: LYRIC_KOREAN, label: labels.koreanFamily, weights: [700, 900] });
+  } else if (korean) {
+    families.push({ family: korean, label: labels.korean, weights: [900] });
+  } else if (koreanBold) {
+    families.push({ family: koreanBold, label: labels.koreanBold, weights: [700] });
+  }
   if (latin) families.push({ family: latin, label: labels.latin, weights: [900] });
   return families;
 };
@@ -54,7 +69,7 @@ export const createFontChoices = (families: Family[], automatic: string) => {
       const weight = weights[0];
       choices.set(family, { family, weight });
       const name = weightNames[weight] ?? String(weight);
-      const suffix = weight && !label.endsWith(name) ? ` · ${name}` : "";
+      const suffix = weight && label === family && !label.endsWith(name) ? ` · ${name}` : "";
       return { value: family, label: label + suffix, style: { ...style, fontWeight: weight } };
     }
     choices.set(family, { family });
@@ -79,7 +94,7 @@ export const createFontChoices = (families: Family[], automatic: string) => {
 type ChoiceIndex = ReturnType<typeof createFontChoices>["choices"];
 
 /**
- * 将保存的 CSS 字体栈还原成选择器标签，兼容旧版独立的微软雅黑粗体
+ * 将保存的 CSS 字体栈还原成选择器标签，兼容独立注册的内置字重
  * @param chain - 保存的字体栈
  * @param weight - 当前区域的实际字重
  * @param choices - 当前选择器可用的选项
@@ -95,10 +110,10 @@ export const selectedFontValues = (
     .map((f) => f.trim().replace(/^["']|["']$/g, ""))
     .filter(Boolean)
     .map((family) => {
-      const value =
-        family === LYRIC_YAHEI_BOLD
-          ? JSON.stringify([LYRIC_YAHEI, 700])
-          : JSON.stringify([family, weight]);
+      let value = JSON.stringify([family, weight]);
+      if (family === LYRIC_YAHEI_BOLD) value = JSON.stringify([LYRIC_YAHEI, 700]);
+      if (family === LYRIC_KOREAN_BOLD) value = JSON.stringify([LYRIC_KOREAN, 700]);
+      if (family === LYRIC_KOREAN_BLACK) value = JSON.stringify([LYRIC_KOREAN, 900]);
       return choices.has(value) ? value : family;
     });
 

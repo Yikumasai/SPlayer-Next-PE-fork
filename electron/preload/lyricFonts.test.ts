@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { getLyricFonts } from "./lyricFonts";
 import { BUNDLED_FONT_FILES, type BundledFontKey } from "../../shared/types/bundledFonts";
 
-test("四份内置字体不依赖用户目录，在开发和桌面安装包中均可读取", async (t) => {
+test("内置字体不依赖用户目录，在开发和桌面安装包中均可读取", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "内置 字体 #"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const dir = join(root, "resources", "lyric-fonts");
@@ -17,6 +17,8 @@ test("四份内置字体不依赖用户目录，在开发和桌面安装包中�
 
   const packaged = getLyricFonts(join(root, "resources", "app.asar"), "file:", root);
   const dev = getLyricFonts(root, "http:", root);
+  assert.ok(packaged?.korean?.endsWith("/AppleSDGothicNeo-Black.ttf"));
+  assert.ok(packaged?.koreanBold?.endsWith("/AppleSDGothicNeo-Bold.ttf"));
   for (const key of Object.keys(BUNDLED_FONT_FILES) as BundledFontKey[]) {
     const file = BUNDLED_FONT_FILES[key];
     assert.equal(packaged?.[key], pathToFileURL(join(dir, file)).href);

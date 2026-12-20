@@ -5,11 +5,19 @@ import zh from "@/i18n/locales/zh-CN.json";
 import type { SComboboxOption } from "@/components/ui/SCombobox.vue";
 import FontConfig from "./FontConfig.vue";
 
-vi.mock("@/utils/lyric/bundledFont", () => ({
-  LYRIC_YAHEI: "SPlayer YaHei",
-  LYRIC_YAHEI_BOLD: "SPlayer YaHei Bold",
-  bundledFamilies: { regular: "SPlayer YaHei", bold: "SPlayer YaHei Bold" },
-}));
+vi.mock("@/utils/lyric/bundledFont", async (importOriginal) => {
+  const fonts = await importOriginal<typeof import("@/utils/lyric/bundledFont")>();
+  return {
+    ...fonts,
+    bundledFamilies: {
+      regular: fonts.LYRIC_YAHEI,
+      bold: fonts.LYRIC_YAHEI_BOLD,
+      korean: fonts.LYRIC_KOREAN_BLACK,
+      koreanBold: fonts.LYRIC_KOREAN_BOLD,
+      latin: fonts.LYRIC_LATIN,
+    },
+  };
+});
 vi.mock("@/composables/useSystemFonts", () => ({
   useSystemFonts: () => ({
     families: ref([
@@ -28,7 +36,7 @@ const settings = {
     languageFontWeights: {},
     fontFamilyChinese: "",
     fontFamilyJapanese: "",
-    fontFamilyKorean: "",
+    fontFamilyKorean: '"SPlayer Apple SD Gothic Neo Bold"',
     fontFamilyLatin: "",
   },
   system: {
@@ -64,8 +72,19 @@ it("切换同族字重时替换原选项，保留备用字体，保存并重开�
   });
   await wrapper.get("button").trigger("click");
   const boxes = wrapper.findAllComponents(combobox);
-  const [global, lyric, chinese, , , , desktop, , taskbar] = boxes;
-  const [yahei, example, fallback] = global.props("options") as SComboboxOption[];
+  const [global, lyric, chinese, , korean, , desktop, , taskbar] = boxes;
+  const [yahei, apple, blink, example, fallback] = global.props("options") as SComboboxOption[];
+  expect([yahei.label, apple.label, blink.label]).toEqual([
+    "微软雅黑（默认）",
+    "Apple SD Gothic Neo（默认）",
+    "BlinkMacSystemFont Black（默认）",
+  ]);
+  expect(apple.children?.map((child) => child.shortLabel)).toEqual([
+    "跟随当前字重",
+    "Bold (700)",
+    "Black (900)",
+  ]);
+  expect(korean.props("modelValue")).toEqual([apple.children![1].value]);
   expect(yahei.children?.map((child) => child.shortLabel)).toEqual([
     "跟随当前字重",
     "Regular (400)",
@@ -86,6 +105,7 @@ it("切换同族字重时替换原选项，保留备用字体，保存并重开�
   await select(global, example.children![2]);
   await select(global, fallback);
   await select(chinese, yahei.children![2]);
+  await select(korean, apple.children![2]);
   await select(desktop, example.children![1]);
   expect(lyric.props("modelValue")).toEqual([yahei.children![1].value]);
   expect(settings.lyric.fontWeight).toBe(700);
@@ -96,7 +116,8 @@ it("切换同族字重时替换原选项，保留备用字体，保存并重开�
     fontFamily: '"SPlayer YaHei"',
     fontWeight: 400,
     fontFamilyChinese: '"SPlayer YaHei"',
-    languageFontWeights: { "zh-CN": 700 },
+    fontFamilyKorean: '"SPlayer Apple SD Gothic Neo"',
+    languageFontWeights: { "zh-CN": 700, ko: 900 },
   });
   expect(settings.setSystem).toHaveBeenCalledWith("desktopLyric.fontFamily", '"Example Font"');
   expect(settings.setSystem).toHaveBeenCalledWith("desktopLyric.fontWeight", 400);
@@ -104,5 +125,6 @@ it("切换同族字重时替换原选项，保留备用字体，保存并重开�
   expect(global.props("modelValue")).toEqual([example.children![2].value, fallback.value]);
   expect(lyric.props("modelValue")).toEqual([yahei.children![1].value]);
   expect(chinese.props("modelValue")).toEqual([yahei.children![2].value]);
+  expect(korean.props("modelValue")).toEqual([apple.children![2].value]);
   wrapper.unmount();
 });

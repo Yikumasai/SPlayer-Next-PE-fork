@@ -86,12 +86,13 @@ it("全局使用微软雅黑常规体，混合歌词按拉丁、韩文和中文�
   const urls = {
     regular: "file:///test/regular.ttf",
     bold: "file:///test/bold.ttf",
-    korean: "file:///test/ko.ttf",
+    korean: "file:///test/AppleSDGothicNeo-Black.ttf",
+    koreanBold: "file:///test/AppleSDGothicNeo-Bold.ttf",
     latin: "file:///test/en.ttf",
   };
   const { face, globalFontFamily, playerLyricFontFamily, lyricFontOverride, bundledFamilies } =
     await setup(urls);
-  const { regular, bold, korean, latin } = bundledFamilies;
+  const { regular, bold, korean, koreanBold, latin } = bundledFamilies;
   expect(globalFontFamily()).toBe(`"${regular}"`);
   expect(globalFontFamily("Custom UI")).toBe("Custom UI");
   expect(globalFontFamily("Microsoft YaHei")).toBe(`"${regular}"`);
@@ -100,6 +101,14 @@ it("全局使用微软雅黑常规体，混合歌词按拉丁、韩文和中文�
   expect(face).toHaveBeenCalledWith(
     korean,
     `url("${urls.korean}")`,
+    expect.objectContaining({
+      weight: "900",
+      unicodeRange: expect.stringContaining("U+AC00-D7A3"),
+    }),
+  );
+  expect(face).toHaveBeenCalledWith(
+    koreanBold,
+    `url("${urls.koreanBold}")`,
     expect.objectContaining({
       weight: "700",
       unicodeRange: expect.stringContaining("U+AC00-D7A3"),
@@ -113,10 +122,12 @@ it("全局使用微软雅黑常规体，混合歌词按拉丁、韩文和中文�
       unicodeRange: expect.stringContaining("U+0020-007E"),
     }),
   );
-  expect(lyricFontOverride("AppleSDGothicNeoB00")).toBe(`"${korean}"`);
+  expect(lyricFontOverride("AppleSDGothicNeoH00")).toBe(`"${korean}"`);
+  expect(lyricFontOverride("AppleSDGothicNeo-Black")).toBe(`"${korean}"`);
+  expect(lyricFontOverride("AppleSDGothicNeoB00")).toBe(`"${koreanBold}"`);
   expect(lyricFontOverride("Apple SD Gothic Neo")).toBe(`"${korean}"`);
   expect(lyricFontOverride("BlinkMacSystemFont")).toBe(`"${latin}"`);
   expect(
     lyricFontOverride('"Apple SD Gothic Neo Bold", "BlinkMacSystemFont Black", sans-serif'),
-  ).toBe(`"${korean}", "${latin}", sans-serif`);
+  ).toBe(`"${koreanBold}", "${latin}", sans-serif`);
 });

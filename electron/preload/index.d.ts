@@ -54,6 +54,7 @@ declare global {
       system: {
         installType: "nsis" | "portable" | "appx" | "dmg" | "appimage";
         platform: NodeJS.Platform;
+        isWayland: boolean;
         lyricFonts?: BundledFontUrls;
         osInfo: {
           type: string;
