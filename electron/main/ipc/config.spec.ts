@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   environmentProxy: "http",
   desktopLocked: true,
   dynamicAlwaysOnTop: false,
+  dynamicCSSDrag: vi.fn(),
 }));
 vi.mock("electron", () => ({
   dialog: {},
@@ -148,6 +149,7 @@ vi.mock("@main/window", () => ({
   applyDynamicIslandAlwaysOnTop: (value: boolean) => {
     mocks.dynamicAlwaysOnTop = value;
   },
+  applyDynamicIslandCSSDrag: mocks.dynamicCSSDrag,
   applyDynamicIslandSnapCentered: vi.fn(),
   applyDynamicIslandNotchFusion: vi.fn(),
   applyTaskbarLyricLayout: vi.fn(),
@@ -220,6 +222,11 @@ describe("更新配置入口", () => {
     expect(mocks[method]).toHaveBeenCalledOnce();
   });
 
+  it("切换灵动岛原生拖动时同步更新悬停检测", async () => {
+    await mocks.handlers.get("config:set")!(null, "dynamicIsland.useCSSDrag", true);
+    expect(mocks.dynamicCSSDrag).toHaveBeenCalledWith(true);
+  });
+
   it("非法通道不能写入配置", () => {
     expect(() => mocks.handlers.get("config:set")!(null, "update.channel", "invalid")).toThrow(
       "无效的更新通道",
@@ -265,6 +272,9 @@ describe("整盘配置实时同步", () => {
       expect(mocks.environmentProxy).toBe("off");
       expect(mocks.desktopLocked).toBe(false);
       expect(mocks.dynamicAlwaysOnTop).toBe(true);
+      expect(mocks.dynamicCSSDrag).toHaveBeenCalledWith(
+        defaultSystemConfig.dynamicIsland.useCSSDrag,
+      );
       expect(mocks.syncJoc).toHaveBeenCalledOnce();
       expect(mocks.broadcast.mock.calls).toEqual([
         ["desktopLyric:configChange", defaultSystemConfig.desktopLyric],

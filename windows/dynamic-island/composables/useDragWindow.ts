@@ -1,12 +1,8 @@
 import type { Ref } from "vue";
 
 /**
- * 灵动岛窗口拖拽
- * - 用 clientX/Y 作为鼠标在窗口内的偏移，pointermove 时 targetX = screenX - offsetX
- *   不依赖任何渲染端窗口位置缓存，避开 Windows 高 DPI 下 DIP↔物理像素回环造成的尺寸漂移
- * - setPointerCapture 保证拖拽期间鼠标移出窗口也能持续派发事件
- * - 仅在真正移动指针后才触发窗口移动与状态持久化，避免干扰双击唤起主窗口
- * - rAF 节流降低 IPC 频率
+ * 按帧同步灵动岛拖动位置，仅在实际移动后保存停靠状态
+ * @returns 拖动状态与根节点指针按下处理函数
  */
 export const useDragWindow = (): {
   isDragging: Ref<boolean>;
@@ -29,9 +25,12 @@ export const useDragWindow = (): {
     window.api.dynamicIsland.move(pendingX, pendingY);
   };
 
-  /** 指针移动事件 */
+  /**
+   * 根据按下时的窗口内偏移计算目标位置
+   * @param event - 当前指针移动事件
+   */
   const onPointerMove = (event: PointerEvent): void => {
-    if (!pointerActive) return;
+    if (!pointerActive || event.pointerId !== dragPointerId) return;
     moved = true;
     if (!isDragging.value) isDragging.value = true;
     pendingX = Math.round(event.screenX - dragOffsetX);
@@ -41,7 +40,7 @@ export const useDragWindow = (): {
     }
   };
 
-  /** 清理拖拽监听与计时器 */
+  /** 释放根节点的指针捕获并清理本次拖动 */
   const cleanupDrag = (): void => {
     pointerActive = false;
     isDragging.value = false;
@@ -59,13 +58,21 @@ export const useDragWindow = (): {
     dragTarget?.removeEventListener("pointermove", onPointerMove);
     dragTarget?.removeEventListener("pointerup", onPointerUp);
     dragTarget?.removeEventListener("pointercancel", onPointerUp);
+    dragTarget?.removeEventListener("lostpointercapture", onPointerUp);
     dragTarget = null;
     dragPointerId = -1;
   };
 
-  /** 指针抬起事件 */
-  const onPointerUp = (): void => {
-    if (!pointerActive) return;
+  /**
+   * 抬起或丢失捕获时先提交最后一帧位移，再保存停靠位置
+   * @param event - 本次拖动的结束事件
+   */
+  const onPointerUp = (event: PointerEvent): void => {
+    if (!pointerActive || event.pointerId !== dragPointerId) return;
+    if (moveRafId !== null) {
+      cancelAnimationFrame(moveRafId);
+      flushMove();
+    }
     const didMove = moved;
     moved = false;
     cleanupDrag();
@@ -74,11 +81,14 @@ export const useDragWindow = (): {
     }
   };
 
-  /** 根节点指针按下事件 */
+  /**
+   * 在常驻根节点捕获指针，避免换句或展开卡片时子节点被替换导致拖动中断
+   * @param event - 根节点收到的指针按下事件
+   */
   const onRootPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0) return;
-    const target = event.target as HTMLElement | null;
-    if (!target || target.closest(".no-drag")) return;
+    if (pointerActive || event.button !== 0) return;
+    if ((event.target as Element).closest(".no-drag")) return;
+    const target = event.currentTarget as HTMLElement;
     pointerActive = true;
     moved = false;
     dragOffsetX = event.clientX;
@@ -93,6 +103,7 @@ export const useDragWindow = (): {
     target.addEventListener("pointermove", onPointerMove);
     target.addEventListener("pointerup", onPointerUp);
     target.addEventListener("pointercancel", onPointerUp);
+    target.addEventListener("lostpointercapture", onPointerUp);
   };
 
   onBeforeUnmount(() => {

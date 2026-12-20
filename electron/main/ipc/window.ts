@@ -202,10 +202,13 @@ export const registerWindowIpc = (onStartupComplete: () => void): void => {
     saveDynamicIslandState();
   });
 
-  // 灵动岛尺寸变化：渲染端上报目标宽度（可选同时更新高度）
-  ipcMain.on("dynamicIsland:resize", (_event, width: number, height?: number) => {
-    applyDynamicIslandWidth(width, height);
-  });
+  // 固定窗口内的可见区域单独参与鼠标命中判定
+  ipcMain.on(
+    "dynamicIsland:resize",
+    (_event, width: number, height?: number, visibleWidth?: number, visibleHeight?: number) => {
+      applyDynamicIslandWidth(width, height, visibleWidth, visibleHeight);
+    },
+  );
   ipcMain.on("dynamicIsland:setShape", (_event, width: number | null, height?: number | null) => {
     applyDynamicIslandShape(width, height);
   });

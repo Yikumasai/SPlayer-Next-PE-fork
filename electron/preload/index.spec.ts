@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DynamicIslandApi } from "@shared/types/window";
 
 const ipc = vi.hoisted(() => ({
   on: vi.fn(),
@@ -60,6 +61,7 @@ afterEach(() => {
 
 type TestCallback = (data: unknown) => void;
 type TestApi = {
+  dynamicIsland: DynamicIslandApi;
   automix: { onStatus: (callback: TestCallback) => () => void };
   player: { onEvent: (callback: TestCallback) => () => void };
   download: { onResolve: (callback: TestCallback) => () => void };
@@ -80,6 +82,10 @@ const subscriptions: Array<{
   channel: string;
   subscribe: (callback: TestCallback) => () => void;
 }> = [
+  {
+    channel: "dynamicIsland:edgePull",
+    subscribe: (callback) => testApi().dynamicIsland.onEdgePull(callback),
+  },
   {
     channel: "automix:componentStatus",
     subscribe: (callback) => testApi().automix.onStatus(callback),
@@ -111,6 +117,11 @@ const subscriptions: Array<{
   },
   { channel: "mcp:status", subscribe: (callback) => testApi().mcp.onStatus(callback) },
 ];
+
+it("灵动岛预加载接口保留窗口和可见区域的宽高", () => {
+  testApi().dynamicIsland.resize(652, 218, 210, 56);
+  expect(ipc.send).toHaveBeenCalledWith("dynamicIsland:resize", 652, 218, 210, 56);
+});
 
 describe("preload 订阅的消费者所有权", () => {
   it.each(subscriptions)(

@@ -408,13 +408,16 @@ export interface DesktopLyricWindowState {
   visible: boolean;
 }
 
+/** 灵动岛停靠模式：顶部、左侧、右侧磁吸贴边或自由浮动 */
+export type DynamicIslandMode = "snapped" | "snapped-left" | "snapped-right" | "floating";
+
 /** 灵动岛窗口几何 */
 export interface DynamicIslandWindowState {
-  /** snapped: 吸附到屏幕顶部；floating: 自由位置 */
-  mode: "snapped" | "floating";
-  /** floating: 窗口左上角 x；snapped + 非居中: 窗口中心点 x（让宽度变化时围绕中心对称伸缩） */
+  /** snapped: 吸附顶部；snapped-left/right: 吸附左右侧边；floating: 自由位置 */
+  mode: DynamicIslandMode;
+  /** floating: 窗口左上角 x；snapped + 非居中: 窗口中心点 x；左右贴边: 屏幕边缘参考 x */
   x: number | null;
-  /** floating: 窗口左上角 y；snapped + 非居中: 当时所在屏 workArea.y（用于找回所在屏） */
+  /** floating: 窗口左上角 y；snapped: workArea.y；左右贴边: 窗口垂直中心 y */
   y: number | null;
   visible: boolean;
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { lyricFontFamily } from "@/utils/lyric/bundledFont";
-import type { DynamicIslandSettings } from "@shared/types/settings";
+import type { DynamicIslandMode, DynamicIslandSettings } from "@shared/types/settings";
+import type { DynamicIslandEdgePull } from "@shared/types/window";
 import type { LyricLine } from "lyric-kit";
 
 import { DYNAMIC_ISLAND_BASE_HEIGHT } from "@shared/defaults/settings";
@@ -10,7 +11,7 @@ import IslandExpandedCard from "./components/IslandExpandedCard.vue";
 import { pickAdvanceOnEndIndex } from "lyric-kit";
 import { useNowPlayingSync } from "@windows/shared/composables/useNowPlayingSync";
 import { useDragWindow } from "./composables/useDragWindow";
-import { isMac } from "@/utils/config";
+import { isLinux, isMac } from "@/utils/config";
 import { formatArtists } from "@shared/utils/track";
 
 const config = reactive<DynamicIslandSettings>({
@@ -44,10 +45,19 @@ const CARD_BASE_HEIGHT = 178;
 const CARD_SUBLINE_EXTRA = 18;
 const WAYLAND_GRIP_WIDTH = 28;
 const WAYLAND_CARD_EDGE_MARGIN = 4;
-const HOVER_EXPAND_DELAY_MS = 160;
+const HOVER_EXPAND_DELAY_MS = 148;
 const HOVER_COLLAPSE_DELAY_MS = 180;
+/** 非固定窗口切换卡片时为视口缩放预留的单帧缓冲（毫秒） */
+const RESIZE_HANDOFF_MS = 16;
+/** 贴边黑滴外翻凹弧基础耳翼尺寸（px） */
+const EDGE_FILLET_BASE = 11;
+/** 左右贴边拉离时为黑滴液态桥预留的非贴边侧余量（px） */
+const SIDE_PEEL_ALLOWANCE = 10;
+/** 黑滴液态桥最大拉扯间距（px） */
+const PEEL_GAP_MAX = 8;
 
 const { isWayland } = window.api.system;
+const useFixedHostX11 = isLinux && !isWayland;
 const rootRef = ref<HTMLElement | null>(null);
 
 /* 悬停与展开控制卡片状态 */
@@ -95,13 +105,57 @@ const showCompactPlayBtn = computed(
   () => !config.expandOnHover && hovering.value && !isDragging.value && !isExpanded.value,
 );
 
-/* 窗口模式 */
-const mode = ref<"snapped" | "floating">("snapped");
+/* 窗口模式与边缘磁吸反馈 */
+const mode = ref<DynamicIslandMode>("snapped");
+const edgePull = reactive<DynamicIslandEdgePull>({
+  edge: null,
+  progress: 0,
+  stretch: 0,
+  offsetX: 0,
+  offsetY: 0,
+});
+const magneticPulse = ref<"" | "snap-top" | "snap-left" | "snap-right" | "detach">("");
+let magneticPulseTimer: number | null = null;
+let modeInitialized = false;
 const viewportWidth = ref(Math.max(MIN_SHAPE_WIDTH, window.innerWidth || MIN_SHAPE_WIDTH));
 const viewportHeight = ref(Math.max(NOTCH_HEIGHT, window.innerHeight || NOTCH_HEIGHT));
 const animatedShapeWidth = ref(viewportWidth.value);
-let smoothShapeWidth = viewportWidth.value;
 const notchFusionEnabled = computed(() => isMac && config.notchFusion && mode.value === "snapped");
+
+/** 非刘海融合下的当前贴靠屏幕边 */
+const dockEdge = computed<"top" | "left" | "right" | null>(() => {
+  if (notchFusionEnabled.value) return null;
+  if (mode.value === "snapped") return "top";
+  if (mode.value === "snapped-left") return "left";
+  if (mode.value === "snapped-right") return "right";
+  return null;
+});
+const isSideDocked = computed(() => dockEdge.value === "left" || dockEdge.value === "right");
+const edgeEar = computed(() =>
+  Math.round(EDGE_FILLET_BASE * Math.min(1.3, Math.max(0.85, config.scale))),
+);
+const earPaddingX = computed(() => (dockEdge.value === "top" ? edgeEar.value : 0));
+const earPaddingY = computed(() => (isSideDocked.value ? edgeEar.value : 0));
+const peelAllowanceX = computed(() => (isSideDocked.value ? SIDE_PEEL_ALLOWANCE : 0));
+
+/**
+ * 触发一次磁吸落位或脱离的弹性动画标记
+ * @param pulse - 动画类型
+ */
+const triggerMagneticPulse = (pulse: "snap-top" | "snap-left" | "snap-right" | "detach"): void => {
+  if (magneticPulseTimer !== null) {
+    window.clearTimeout(magneticPulseTimer);
+    magneticPulseTimer = null;
+  }
+  magneticPulse.value = "";
+  requestAnimationFrame(() => {
+    magneticPulse.value = pulse;
+    magneticPulseTimer = window.setTimeout(() => {
+      magneticPulseTimer = null;
+      magneticPulse.value = "";
+    }, 380);
+  });
+};
 
 /* 文本测量：优先使用 config.fontFamily，确保与渲染一致 */
 const fontFamily = computed(() => lyricFontFamily(config.fontFamily));
@@ -153,7 +207,9 @@ const contentHeight = computed(() =>
 
 /* 窗口高度 */
 const windowHeight = computed(
-  () => contentHeight.value + (notchFusionEnabled.value ? NOTCH_HEIGHT + NOTCH_TOP_FILL : 0),
+  () =>
+    contentHeight.value +
+    (notchFusionEnabled.value ? NOTCH_HEIGHT + NOTCH_TOP_FILL : earPaddingY.value * 2),
 );
 
 // 回弹 easing cubic-bezier(0.34, 1.56, 0.64, 1) 峰值约 1.10
@@ -195,11 +251,19 @@ const measureTarget = (): number => {
   return Math.max(mainPx, subPx);
 };
 
-const getRendererWindowLimit = (): number =>
-  Math.max(
+/**
+ * 按屏幕限制内容宽度，X11 下为大字号歌词预留更多空间
+ * @returns 内容最大宽度（逻辑像素）
+ */
+const getRendererWindowLimit = (): number => {
+  const limit = useFixedHostX11
+    ? Math.round(MAX_WINDOW_WIDTH * Math.max(1, config.scale))
+    : MAX_WINDOW_WIDTH;
+  return Math.max(
     MIN_SHAPE_WIDTH,
-    Math.min(MAX_WINDOW_WIDTH, Math.floor(window.screen.width * MAX_WINDOW_WIDTH_RATIO)),
+    Math.min(limit, Math.floor(window.screen.width * MAX_WINDOW_WIDTH_RATIO)),
   );
+};
 
 const fixedContentWidth = computed(
   () =>
@@ -229,17 +293,48 @@ const maxLyricSlotWidth = computed(() => {
   );
 });
 
-const getLyricSlotWidth = (lyricPx: number): number =>
-  notchFusionEnabled.value
-    ? Math.min(Math.max(1, Math.round(lyricPx)), maxLyricSlotWidth.value)
-    : Math.max(1, Math.round(lyricPx));
+/**
+ * 将歌词槽限制在固定窗口内，保留原始测量宽度供文字缩放使用
+ * @param lyricPx - 歌词和副行的最大测量宽度
+ * @returns 歌词槽的实际宽度
+ */
+const getLyricSlotWidth = (lyricPx: number): number => {
+  const width = Math.max(1, Math.round(lyricPx));
+  return useFixedHostX11 || notchFusionEnabled.value
+    ? Math.min(width, maxLyricSlotWidth.value)
+    : width;
+};
 
-/* 计算窗口宽度 */
-const computeWindowWidth = (lyricPx: number): number => {
-  if (isExpanded.value) {
+/**
+ * 计算指定展开状态下不含透明动画留白的实际可见主体宽度
+ * @param lyricPx - 歌词槽测量宽度
+ * @param expanded - 是否按展开卡片计算
+ * @returns 可见主体宽度（px）
+ */
+const computeVisibleWidthFor = (lyricPx: number, expanded: boolean): number => {
+  if (expanded) {
     return Math.max(
       notchFusionEnabled.value ? MIN_SHAPE_WIDTH : 1,
-      cardWidth.value + shapeExtraWidth.value,
+      cardWidth.value + shapeExtraWidth.value + earPaddingX.value * 2,
+    );
+  }
+  return Math.max(
+    notchFusionEnabled.value ? MIN_SHAPE_WIDTH : 1,
+    fixedContentWidth.value + lyricPx + shapeExtraWidth.value + earPaddingX.value * 2,
+  );
+};
+
+/**
+ * 计算指定展开状态下的宿主窗口宽度
+ * @param lyricPx - 歌词槽测量宽度
+ * @param expanded - 是否按展开卡片计算
+ * @returns 宿主窗口宽度（px）
+ */
+const computeWindowWidthFor = (lyricPx: number, expanded: boolean): number => {
+  if (expanded) {
+    return Math.max(
+      notchFusionEnabled.value ? MIN_SHAPE_WIDTH : 1,
+      cardWidth.value + shapeExtraWidth.value + earPaddingX.value * 2 + peelAllowanceX.value,
     );
   }
   const overshoot =
@@ -248,11 +343,63 @@ const computeWindowWidth = (lyricPx: number): number => {
       : config.transition === "smooth" && !notchFusionEnabled.value
         ? SMOOTH_OVERSHOOT
         : 0;
-  const overshootExtra = Math.ceil(lyricPx * overshoot);
+  const overshootExtra = Math.max(Math.ceil(lyricPx * overshoot), peelAllowanceX.value);
   return Math.max(
     notchFusionEnabled.value ? MIN_SHAPE_WIDTH : 1,
-    fixedContentWidth.value + lyricPx + overshootExtra + shapeExtraWidth.value,
+    fixedContentWidth.value +
+      lyricPx +
+      overshootExtra +
+      shapeExtraWidth.value +
+      earPaddingX.value * 2,
   );
+};
+
+/**
+ * 计算指定展开状态下的宿主窗口高度
+ * @param expanded - 是否按展开卡片计算
+ * @returns 宿主窗口高度（px）
+ */
+const computeWindowHeightFor = (expanded: boolean): number => {
+  const bodyH = expanded
+    ? cardContentHeight.value
+    : mainRowHeight.value + (showSubLine.value ? subRowHeight.value : 0);
+  return bodyH + (notchFusionEnabled.value ? NOTCH_HEIGHT + NOTCH_TOP_FILL : earPaddingY.value * 2);
+};
+
+/**
+ * 根据当前展开状态计算可见区域宽度
+ * @param lyricPx - 歌词槽宽度
+ * @returns 不含透明留白的主体宽度
+ */
+const computeVisibleWidth = (lyricPx: number): number =>
+  computeVisibleWidthFor(lyricPx, isExpanded.value);
+
+/**
+ * 根据当前展开状态计算窗口所需宽度
+ * @param lyricPx - 歌词槽宽度
+ * @returns 含动画留白的窗口宽度
+ */
+const computeWindowWidth = (lyricPx: number): number =>
+  computeWindowWidthFor(lyricPx, isExpanded.value);
+
+/**
+ * 向主进程上报窗口尺寸，仅当可见宽度小于窗口宽度时附带 visibleWidth
+ * @param targetWidth - 目标宿主窗口宽度
+ * @param nextHeight - 可选的目标高度
+ * @param visibleWidth - 实际可见主体宽度
+ */
+const sendWindowResize = (
+  targetWidth: number,
+  nextHeight: number | undefined,
+  visibleWidth: number,
+): void => {
+  if (visibleWidth < targetWidth) {
+    window.api.dynamicIsland.resize(targetWidth, nextHeight, visibleWidth);
+  } else if (nextHeight !== undefined) {
+    window.api.dynamicIsland.resize(targetWidth, nextHeight);
+  } else {
+    window.api.dynamicIsland.resize(targetWidth);
+  }
 };
 
 /* 记录最近一次已随 resize 原子同步给主进程的高度，避免重复发 setHeight */
@@ -285,9 +432,34 @@ const syncWaylandRegion = (visibleWidth: number, visibleHeight: number): void =>
   window.api.dynamicIsland.setShape(visibleWidth, visibleHeight);
 };
 
-/* 调整窗口宽度（可选同步高度） */
-const resizeWindow = (lyricPx: number, syncHeight = false): void => {
+/** X11 窗口尺寸只依赖屏幕与缩放，避免换句时 KWin 先移动窗口、再绘制新视口 */
+const x11HostWidth = computed(
+  () => getRendererWindowLimit() + edgeEar.value * 2 + SIDE_PEEL_ALLOWANCE,
+);
+const x11HostHeight = computed(
+  () => Math.round((CARD_BASE_HEIGHT + CARD_SUBLINE_EXTRA) * cardScale.value) + edgeEar.value * 2,
+);
+
+/**
+ * 同步宿主和可点击区域，X11 换句只更新可见尺寸
+ * @param lyricPx - 歌词测量宽度
+ * @param syncHeight - 是否同步窗口高度
+ * @param immediate - 是否跳过延迟缩窗
+ */
+const resizeWindow = (lyricPx: number, syncHeight = false, immediate = false): void => {
+  if (useFixedHostX11) {
+    lastSyncedHeight = windowHeight.value;
+    const visibleWidth = computeVisibleWidth(getLyricSlotWidth(lyricPx));
+    window.api.dynamicIsland.resize(
+      x11HostWidth.value,
+      x11HostHeight.value,
+      visibleWidth,
+      windowHeight.value,
+    );
+    return;
+  }
   const targetWidth = computeWindowWidth(lyricPx);
+  const visibleWidth = computeVisibleWidth(lyricPx);
   if (isWayland) {
     if (pendingWindowShrinkTimer !== null) {
       window.clearTimeout(pendingWindowShrinkTimer);
@@ -302,26 +474,32 @@ const resizeWindow = (lyricPx: number, syncHeight = false): void => {
       window.clearTimeout(pendingWindowShrinkTimer);
       pendingWindowShrinkTimer = null;
     }
+    if (immediate) {
+      if (nextHeight !== undefined) lastSyncedHeight = nextHeight;
+      window.api.dynamicIsland.setShape(null);
+      sendWindowResize(targetWidth, nextHeight, visibleWidth);
+      return;
+    }
     const currentWidth = Math.max(1, viewportWidth.value);
     if (targetWidth >= currentWidth) {
       if (nextHeight !== undefined) lastSyncedHeight = nextHeight;
-      window.api.dynamicIsland.resize(targetWidth, nextHeight);
-    }
-    if (targetWidth >= smoothShapeWidth) {
-      smoothShapeWidth = targetWidth;
-      window.api.dynamicIsland.setShape(targetWidth);
+      window.api.dynamicIsland.setShape(null);
+      sendWindowResize(targetWidth, nextHeight, visibleWidth);
     } else {
       pendingWindowShrinkTimer = window.setTimeout(() => {
         pendingWindowShrinkTimer = null;
-        if (config.transition === "smooth" && !notchFusionEnabled.value) {
-          smoothShapeWidth = targetWidth;
-          window.api.dynamicIsland.setShape(targetWidth);
+        if (config.transition === "smooth" && !notchFusionEnabled.value && !isExpanded.value) {
+          if (!isDragging.value) {
+            window.api.dynamicIsland.setShape(null);
+            sendWindowResize(targetWidth, undefined, visibleWidth);
+          } else {
+            window.api.dynamicIsland.setShape(targetWidth);
+          }
         }
       }, 520);
     }
     return;
   }
-  smoothShapeWidth = viewportWidth.value;
   window.api.dynamicIsland.setShape(null);
   if (!notchFusionEnabled.value) {
     if (pendingWindowShrinkTimer !== null) {
@@ -329,7 +507,7 @@ const resizeWindow = (lyricPx: number, syncHeight = false): void => {
       pendingWindowShrinkTimer = null;
     }
     if (nextHeight !== undefined) lastSyncedHeight = nextHeight;
-    window.api.dynamicIsland.resize(targetWidth, nextHeight);
+    sendWindowResize(targetWidth, nextHeight, visibleWidth);
     return;
   }
 
@@ -340,7 +518,7 @@ const resizeWindow = (lyricPx: number, syncHeight = false): void => {
       pendingWindowShrinkTimer = null;
     }
     if (nextHeight !== undefined) lastSyncedHeight = nextHeight;
-    window.api.dynamicIsland.resize(targetWidth, nextHeight);
+    sendWindowResize(targetWidth, nextHeight, visibleWidth);
     requestAnimationFrame(() => {
       animatedShapeWidth.value = targetWidth;
     });
@@ -410,7 +588,7 @@ const startSwapAnimation = (): void => {
   lyricOpacity.value = 0;
 };
 
-/* 平滑模式直接换行并朝新宽度过渡，歌词层独立向上翻页 */
+/** 直接换行并朝新宽度过渡，避免换句时出现空帧 */
 const startSmoothAnimation = (): void => {
   syncDisplayLyric();
   applyMeasuredWidth(measureTarget());
@@ -441,9 +619,35 @@ const onLyricTransitionEnd = (event: TransitionEvent): void => {
   }
 };
 
-/* 悬停展开与收起定时器 */
+/* 悬停展开与收起定时器，以及防闪屏的两阶段尺寸交接定时器 */
 let hoverExpandTimer: number | null = null;
 let hoverCollapseTimer: number | null = null;
+let pendingExpandTimer: number | null = null;
+let pendingExpandTargetHeight = 0;
+let pendingCollapseResizeTimer: number | null = null;
+let expandedPreResized = false;
+
+/**
+ * 取消正在等待扩窗的卡片展开操作
+ * @param restoreCompactSize - 是否恢复紧凑状态的窗口尺寸
+ */
+const cancelPendingExpand = (restoreCompactSize = false): void => {
+  if (pendingExpandTimer === null) return;
+  window.clearTimeout(pendingExpandTimer);
+  pendingExpandTimer = null;
+  pendingExpandTargetHeight = 0;
+  expandedPreResized = false;
+  if (restoreCompactSize && !isExpanded.value) {
+    resizeWindow(rawLyricWidth.value, true, true);
+  }
+};
+
+/** 取消进行中的收起缩窗交接 */
+const cancelPendingCollapseResize = (): void => {
+  if (pendingCollapseResizeTimer === null) return;
+  window.clearTimeout(pendingCollapseResizeTimer);
+  pendingCollapseResizeTimer = null;
+};
 
 /** 清理悬停展开与收起定时器 */
 const clearHoverTimers = (): void => {
@@ -455,13 +659,72 @@ const clearHoverTimers = (): void => {
     window.clearTimeout(hoverCollapseTimer);
     hoverCollapseTimer = null;
   }
+  cancelPendingExpand(false);
+  cancelPendingCollapseResize();
+};
+
+/** 完成展开卡片切换（在扩窗到位或单帧缓冲后触发，避免卡片被旧小窗裁切闪屏） */
+const commitPendingExpand = (): void => {
+  if (pendingExpandTimer === null) return;
+  window.clearTimeout(pendingExpandTimer);
+  pendingExpandTimer = null;
+  pendingExpandTargetHeight = 0;
+  if (hovering.value && config.expandOnHover && !isDragging.value) {
+    expandedPreResized = true;
+    isExpanded.value = true;
+  } else {
+    expandedPreResized = false;
+    resizeWindow(rawLyricWidth.value, true, true);
+  }
+};
+
+/** 固定尺寸的窗口直接展开卡片，其他窗口先扩到卡片尺寸 */
+const beginExpandHandoff = (): void => {
+  if (isWayland || useFixedHostX11) {
+    isExpanded.value = true;
+    return;
+  }
+  cancelPendingCollapseResize();
+  syncDisplayLyric();
+  const cardWinW = computeWindowWidthFor(rawLyricWidth.value, true);
+  const cardVisW = computeVisibleWidthFor(rawLyricWidth.value, true);
+  const cardWinH = computeWindowHeightFor(true);
+  lastSyncedHeight = cardWinH;
+  pendingExpandTargetHeight = cardWinH;
+  if (pendingWindowShrinkTimer !== null) {
+    window.clearTimeout(pendingWindowShrinkTimer);
+    pendingWindowShrinkTimer = null;
+  }
+  if (config.transition === "smooth" && !notchFusionEnabled.value) {
+    window.api.dynamicIsland.setShape(null);
+  }
+  sendWindowResize(cardWinW, cardWinH, cardVisW);
+  pendingExpandTimer = window.setTimeout(commitPendingExpand, RESIZE_HANDOFF_MS);
+};
+
+/** 收起时先切换 DOM 回胶囊，留一帧完成绘制后再缩窗，避免旧卡片或错位胶囊闪屏 */
+const beginCollapseHandoff = (): void => {
+  if (!isExpanded.value) return;
+  syncDisplayLyric();
+  const targetPx = measureTarget();
+  rawLyricWidth.value = targetPx;
+  lyricWidth.value = getLyricSlotWidth(targetPx);
+  isExpanded.value = false;
+  if (isWayland || useFixedHostX11) return;
+  cancelPendingCollapseResize();
+  pendingCollapseResizeTimer = window.setTimeout(() => {
+    pendingCollapseResizeTimer = null;
+    if (!isExpanded.value) {
+      resizeWindow(rawLyricWidth.value, true, true);
+    }
+  }, RESIZE_HANDOFF_MS);
 };
 
 /** 按当前悬停、拖拽与进度拖动状态调度控制卡片的展开或收起 */
 const syncExpandState = (): void => {
   if (!config.expandOnHover) {
     clearHoverTimers();
-    isExpanded.value = false;
+    beginCollapseHandoff();
     return;
   }
   if (hovering.value) {
@@ -474,13 +737,14 @@ const syncExpandState = (): void => {
         window.clearTimeout(hoverExpandTimer);
         hoverExpandTimer = null;
       }
+      cancelPendingExpand(true);
       return;
     }
-    if (!isExpanded.value && hoverExpandTimer === null) {
+    if (!isExpanded.value && hoverExpandTimer === null && pendingExpandTimer === null) {
       hoverExpandTimer = window.setTimeout(() => {
         hoverExpandTimer = null;
         if (hovering.value && config.expandOnHover && !isDragging.value) {
-          isExpanded.value = true;
+          beginExpandHandoff();
         }
       }, HOVER_EXPAND_DELAY_MS);
     }
@@ -491,11 +755,12 @@ const syncExpandState = (): void => {
     window.clearTimeout(hoverExpandTimer);
     hoverExpandTimer = null;
   }
+  cancelPendingExpand(true);
   if (isExpanded.value && !isSeekingCard.value && hoverCollapseTimer === null) {
     hoverCollapseTimer = window.setTimeout(() => {
       hoverCollapseTimer = null;
       if (!hovering.value && !isSeekingCard.value) {
-        isExpanded.value = false;
+        beginCollapseHandoff();
       }
     }, HOVER_COLLAPSE_DELAY_MS);
   }
@@ -509,11 +774,20 @@ watch(isExpanded, (expanded) => {
   phase = "idle";
   if (expanded) {
     syncDisplayLyric();
-    resizeWindow(rawLyricWidth.value, true);
+    if (expandedPreResized) {
+      expandedPreResized = false;
+      return;
+    }
+    resizeWindow(rawLyricWidth.value, true, true);
     return;
   }
   syncDisplayLyric();
-  applyMeasuredWidth(measureTarget(), true);
+  const targetPx = measureTarget();
+  rawLyricWidth.value = targetPx;
+  lyricWidth.value = getLyricSlotWidth(targetPx);
+  if (isWayland || pendingCollapseResizeTimer === null) {
+    resizeWindow(targetPx, true, true);
+  }
 });
 
 /* 开关切换后立即重算副行 + 同步窗口宽度，不走 swap 动画 */
@@ -532,6 +806,25 @@ const refreshTextWidth = (): void => {
   if (phase === "idle") applyMeasuredWidth(measureTarget());
 };
 watch([() => config.scale, () => config.fontWeight, fontFamily], refreshTextWidth);
+
+watch(mode, (next, prev) => {
+  if (next === prev) return;
+  if (modeInitialized) {
+    if (prev === "floating" && next === "snapped") triggerMagneticPulse("snap-top");
+    else if (prev === "floating" && next === "snapped-left") triggerMagneticPulse("snap-left");
+    else if (prev === "floating" && next === "snapped-right") triggerMagneticPulse("snap-right");
+    else if (prev !== "floating" && next === "floating") triggerMagneticPulse("detach");
+  }
+  if (!isDragging.value) {
+    resizeWindow(rawLyricWidth.value, true);
+  }
+});
+
+watch(isDragging, (dragging, wasDragging) => {
+  if (!dragging && wasDragging && !isWayland) {
+    resizeWindow(rawLyricWidth.value, true);
+  }
+});
 
 watch(notchFusionEnabled, () => {
   if (isExpanded.value) {
@@ -554,7 +847,8 @@ watch([currentLine, fallbackText], () => {
     rawLyricWidth.value = measureTarget();
     return;
   }
-  if (config.transition === "smooth") {
+  // X11 直接衔接新旧歌词，回弹由歌词槽自身的宽度过渡完成
+  if (useFixedHostX11 || config.transition === "smooth") {
     startSmoothAnimation();
     return;
   }
@@ -661,6 +955,127 @@ const notchPath = computed(() => {
   ].join(" ");
 });
 
+/** 左右贴边拉离时黑滴液态桥宽度（px） */
+const peelGapPx = computed(() =>
+  isSideDocked.value && edgePull.stretch > 0 ? Math.round(edgePull.stretch * PEEL_GAP_MAX) : 0,
+);
+
+/** 左右贴边拉离时的黑滴液态桥 SVG 路径（高 = contentHeight + 2 * edgeEar，宽 = peelGapPx + 2） */
+const sidePeelNeckPath = computed(() => {
+  const gapPx = peelGapPx.value;
+  if (!isSideDocked.value || gapPx <= 0) return "";
+  const ear = edgeEar.value;
+  const h = contentHeight.value + ear * 2;
+  const w = gapPx + 2;
+  const s = edgePull.stretch;
+  const pinch = Math.round(s * Math.min(7, contentHeight.value * 0.16) * 10) / 10;
+  const bezelInset = Math.round(ear * 0.35 * s * 10) / 10;
+  if (dockEdge.value === "left") {
+    return [
+      `M 0 ${bezelInset}`,
+      `C 0 ${ear + pinch} ${w * 0.55} ${ear + pinch} ${w} ${ear}`,
+      `L ${w} ${h - ear}`,
+      `C ${w * 0.55} ${h - ear - pinch} 0 ${h - ear - pinch} 0 ${h - bezelInset}`,
+      "Z",
+    ].join(" ");
+  }
+  return [
+    `M ${w} ${bezelInset}`,
+    `C ${w} ${ear + pinch} ${w * 0.45} ${ear + pinch} 0 ${ear}`,
+    `L 0 ${h - ear}`,
+    `C ${w * 0.45} ${h - ear - pinch} ${w} ${h - ear - pinch} ${w} ${h - bezelInset}`,
+    "Z",
+  ].join(" ");
+});
+
+/** 贴边或接近边缘时的动态圆角（模拟液滴贴近边缘时面向边缘一侧平滑压扁融合） */
+const dynamicBorderRadius = computed(() => {
+  const fullR = isExpanded.value ? cardRadius.value : Math.round(contentHeight.value / 2);
+  const edgeR = isExpanded.value ? cardRadius.value : Math.min(snapRadius.value, fullR);
+  if (dockEdge.value === "top") {
+    const topR = Math.round(edgeR * 0.2 * edgePull.stretch);
+    return `${topR}px ${topR}px ${edgeR}px ${edgeR}px`;
+  }
+  if (dockEdge.value === "left") {
+    const leftR = Math.round(edgeR * 0.2 * edgePull.stretch);
+    return `${leftR}px ${edgeR}px ${edgeR}px ${leftR}px`;
+  }
+  if (dockEdge.value === "right") {
+    const rightR = Math.round(edgeR * 0.2 * edgePull.stretch);
+    return `${edgeR}px ${rightR}px ${rightR}px ${edgeR}px`;
+  }
+  if (edgePull.edge && edgePull.progress > 0) {
+    const flatR = Math.round(fullR * (1 - edgePull.progress * 0.85));
+    if (edgePull.edge === "left") return `${flatR}px ${fullR}px ${fullR}px ${flatR}px`;
+    if (edgePull.edge === "right") return `${fullR}px ${flatR}px ${flatR}px ${fullR}px`;
+    if (edgePull.edge === "top") return `${flatR}px ${flatR}px ${fullR}px ${fullR}px`;
+  }
+  return `${fullR}px`;
+});
+
+/** 拖拽接近边缘或拉离边缘时的主体黑滴形变样式 */
+const contentMotionStyle = computed<Record<string, string>>(() => {
+  if (notchFusionEnabled.value) return {};
+  const style: Record<string, string> = {
+    borderRadius: dynamicBorderRadius.value,
+  };
+  const ty = edgePull.offsetY;
+  if (dockEdge.value) {
+    if (edgePull.stretch > 0) {
+      const s = edgePull.stretch;
+      if (dockEdge.value === "left") {
+        style.transformOrigin = "left center";
+        style.transform = `translate(${peelGapPx.value}px, ${ty}px) scaleX(${(1 - s * 0.02).toFixed(4)}) scaleY(${(1 - s * 0.015).toFixed(4)})`;
+      } else if (dockEdge.value === "right") {
+        style.transformOrigin = "right center";
+        style.transform = `translate(${-peelGapPx.value}px, ${ty}px) scaleX(${(1 - s * 0.02).toFixed(4)}) scaleY(${(1 - s * 0.015).toFixed(4)})`;
+      } else {
+        style.transformOrigin = "center top";
+        style.transform = `scaleY(${(1 + s * 0.06).toFixed(4)}) scaleX(${(1 - s * 0.025).toFixed(4)})`;
+      }
+      return style;
+    }
+    if (ty !== 0) style.transform = `translateY(${ty}px)`;
+    return style;
+  }
+  const tx = edgePull.offsetX;
+  if (tx !== 0 || ty !== 0 || (edgePull.edge && edgePull.progress > 0)) {
+    const p = edgePull.progress;
+    if (edgePull.edge === "left") {
+      style.transformOrigin = "left center";
+      style.transform = `translate(${tx}px, ${ty}px) scaleX(${(1 + p * 0.035).toFixed(4)}) scaleY(${(1 - p * 0.012).toFixed(4)})`;
+    } else if (edgePull.edge === "right") {
+      style.transformOrigin = "right center";
+      style.transform = `translate(${tx}px, ${ty}px) scaleX(${(1 + p * 0.035).toFixed(4)}) scaleY(${(1 - p * 0.012).toFixed(4)})`;
+    } else if (edgePull.edge === "top") {
+      style.transformOrigin = "center top";
+      style.transform = `translate(${tx}px, ${ty}px) scaleY(${(1 + p * 0.04).toFixed(4)}) scaleX(${(1 - p * 0.012).toFixed(4)})`;
+    } else {
+      style.transform = `translate(${tx}px, ${ty}px)`;
+    }
+  }
+  return style;
+});
+
+/** 顶部黑滴耳翼在下拉拉离时的收窄拉长形变 */
+const topEarStyle = computed<Record<string, string>>(() => {
+  const style: Record<string, string> = {};
+  if (dockEdge.value !== "top" || edgePull.stretch <= 0) return style;
+  const s = edgePull.stretch;
+  style.transform = `scaleX(${(1 - s * 0.45).toFixed(3)}) scaleY(${(1 + s * 0.35).toFixed(3)})`;
+  return style;
+});
+
+/** 宿主内水平对齐方向：左贴边靠左、右贴边靠右、其余居中 */
+const contentAlignX = computed(() => {
+  if (dockEdge.value === "left") return "flex-start";
+  if (dockEdge.value === "right") return "flex-end";
+  return "center";
+});
+
+/** 宿主内垂直对齐方向：左右贴边居中以与主进程垂直中心锚点零跳动同步，其余贴顶 */
+const contentAlignY = computed(() => (isSideDocked.value ? "center" : "flex-start"));
+
 /* 根节点样式 */
 const rootStyle = computed(() => ({
   "--di-played": config.playedColor,
@@ -674,6 +1089,11 @@ const rootStyle = computed(() => ({
   "--di-card-width": `${cardWidth.value}px`,
   "--di-card-radius": `${cardRadius.value}px`,
   "--di-side-overhang": `${notchFusionEnabled.value ? SHAPE_SIDE_OVERHANG : 0}px`,
+  "--di-edge-ear": `${edgeEar.value}px`,
+  "--di-ear-x": `${earPaddingX.value}px`,
+  "--di-ear-y": `${earPaddingY.value}px`,
+  "--di-align-x": contentAlignX.value,
+  "--di-align-y": contentAlignY.value,
   "--di-row": `${mainRowHeight.value}px`,
   "--di-content-height": `${contentHeight.value}px`,
   "--di-window-height": `${windowHeight.value}px`,
@@ -685,11 +1105,19 @@ const rootStyle = computed(() => ({
   fontFamily: fontFamily.value,
 }));
 
+/** 同步实际视口尺寸，窗口足够高时完成卡片展开 */
 const syncViewportSize = (): void => {
   viewportWidth.value = Math.max(MIN_SHAPE_WIDTH, window.innerWidth || MIN_SHAPE_WIDTH);
   viewportHeight.value = Math.max(NOTCH_HEIGHT, window.innerHeight || NOTCH_HEIGHT);
   if (!notchFusionEnabled.value) {
     animatedShapeWidth.value = viewportWidth.value;
+  }
+  if (
+    pendingExpandTimer !== null &&
+    pendingExpandTargetHeight > 0 &&
+    viewportHeight.value >= pendingExpandTargetHeight - 2
+  ) {
+    commitPendingExpand();
   }
 };
 
@@ -742,12 +1170,9 @@ const closeIsland = (): void => {
   window.api.window?.closeDynamicIsland().catch(() => {});
 };
 
-/**
- * 鼠标移入灵动岛时更新悬停状态
- * 原生 Wayland 与非 CSS 拖拽模式下立即生效
- */
+/** Linux 下从可见内容接收悬停事件，避免依赖 XWayland 的全局光标坐标 */
 const onRootMouseEnter = (): void => {
-  if (isWayland || !cssDragEnabled.value) {
+  if (isWayland || useFixedHostX11) {
     hovering.value = true;
   }
 };
@@ -776,17 +1201,14 @@ const isPointInsideCard = (event: MouseEvent): boolean => {
 };
 
 /**
- * 鼠标移出灵动岛时更新悬停状态
- * 原生 Wayland 卡片态仅在光标真正离开外缘时收起，非 Wayland 由全局光标轮询兜底
+ * 鼠标移出内容时收起卡片，保留 Wayland 控件之间的悬停状态
  * @param event - 鼠标移出事件
  */
 const onRootMouseLeave = (event: MouseEvent): void => {
-  if (isWayland) {
-    if (isExpanded.value && isPointInsideCard(event)) return;
+  if (useFixedHostX11) {
     hovering.value = false;
-    return;
-  }
-  if (!cssDragEnabled.value && !isSeekingCard.value) {
+  } else if (isWayland) {
+    if (isExpanded.value && isPointInsideCard(event)) return;
     hovering.value = false;
   }
 };
@@ -817,7 +1239,10 @@ watch(
   maxLyricSlotWidth,
   () => {
     if (isExpanded.value || phase === "shrinking") return;
-    lyricWidth.value = getLyricSlotWidth(rawLyricWidth.value);
+    const width = getLyricSlotWidth(rawLyricWidth.value);
+    if (width === lyricWidth.value) return;
+    lyricWidth.value = width;
+    if (useFixedHostX11) resizeWindow(rawLyricWidth.value);
   },
   { flush: "post" },
 );
@@ -825,6 +1250,7 @@ watch(
 /* 取消订阅 */
 let unsubConfig: (() => void) | null = null;
 let unsubMode: (() => void) | null = null;
+let unsubEdgePull: (() => void) | null = null;
 let unsubCursor: (() => void) | null = null;
 let pendingWindowShrinkTimer: number | null = null;
 
@@ -836,6 +1262,18 @@ watch(
       syncWaylandRegion(computeWindowWidth(rawLyricWidth.value), h);
       return;
     }
+    if (useFixedHostX11) {
+      if (lastSyncedHeight === h) {
+        lastSyncedHeight = null;
+        return;
+      }
+      lastSyncedHeight = null;
+      resizeWindow(rawLyricWidth.value, true);
+      return;
+    }
+    if (pendingExpandTimer !== null || pendingCollapseResizeTimer !== null) {
+      return;
+    }
     if (lastSyncedHeight === h) {
       lastSyncedHeight = null;
       return;
@@ -844,6 +1282,15 @@ watch(
     window.api.dynamicIsland.setHeight(h);
   },
   /* flush: "post" 让同一批响应式变化合并后只发一次 IPC */
+  { flush: "post" },
+);
+
+watch(
+  [x11HostWidth, x11HostHeight],
+  () => {
+    if (!useFixedHostX11) return;
+    resizeWindow(rawLyricWidth.value, true);
+  },
   { flush: "post" },
 );
 
@@ -877,7 +1324,9 @@ onMounted(async () => {
     ]);
     Object.assign(config, saved);
     mode.value = currentMode;
+    modeInitialized = true;
   } catch (error) {
+    modeInitialized = true;
     console.error("[dynamic-island] load state failed", error);
   }
   unsubConfig = window.api.dynamicIsland.onConfigChange((next) =>
@@ -886,10 +1335,14 @@ onMounted(async () => {
   unsubMode = window.api.dynamicIsland.onModeChange((next) => {
     mode.value = next;
   });
-  // 原生 Wayland 不提供全局光标坐标，改用 DOM 悬停事件
+  unsubEdgePull =
+    window.api.dynamicIsland.onEdgePull?.((next) => {
+      Object.assign(edgePull, next);
+    }) ?? null;
+  // X11 仅在原生拖动区域拦截 DOM 事件时使用主进程的光标位置
   if (!isWayland) {
     unsubCursor = window.api.dynamicIsland.onCursorInside((inside) => {
-      hovering.value = inside;
+      if (!useFixedHostX11 || config.useCSSDrag) hovering.value = inside;
     });
   }
 });
@@ -903,10 +1356,16 @@ onBeforeUnmount(() => {
     window.clearTimeout(pendingWindowShrinkTimer);
     pendingWindowShrinkTimer = null;
   }
+  if (magneticPulseTimer !== null) {
+    window.clearTimeout(magneticPulseTimer);
+    magneticPulseTimer = null;
+  }
   unsubConfig?.();
   unsubConfig = null;
   unsubMode?.();
   unsubMode = null;
+  unsubEdgePull?.();
+  unsubEdgePull = null;
   unsubCursor?.();
   unsubCursor = null;
 });
@@ -917,7 +1376,8 @@ onBeforeUnmount(() => {
     ref="rootRef"
     class="root"
     :class="[
-      mode === 'snapped' ? 'is-snapped' : 'is-floating',
+      mode === 'floating' ? 'is-floating' : 'is-snapped',
+      dockEdge ? `dock-${dockEdge}` : '',
       {
         'native-drag': cssDragEnabled,
         'is-expanded': isExpanded,
@@ -927,7 +1387,7 @@ onBeforeUnmount(() => {
     ]"
     :style="rootStyle"
     @pointerdown="!cssDragEnabled && onRootPointerDown($event)"
-    @mouseenter="onRootMouseEnter"
+    @mouseenter="!useFixedHostX11 && onRootMouseEnter()"
     @mouseleave="onRootMouseLeave"
     @dblclick="onRootDblClick"
     @contextmenu.prevent="onRootContextMenu"
@@ -943,12 +1403,78 @@ onBeforeUnmount(() => {
     </svg>
     <div
       class="content"
-      :class="{
-        'is-expanded': isExpanded,
-        'has-compact-control': showCompactPlayBtn,
-        'is-wayland': isWayland,
-      }"
+      :class="[
+        magneticPulse ? `pulse-${magneticPulse}` : '',
+        {
+          'is-expanded': isExpanded,
+          'has-compact-control': showCompactPlayBtn,
+          'is-wayland': isWayland,
+          'is-pulling': edgePull.progress > 0 || edgePull.stretch > 0,
+        },
+      ]"
+      :style="contentMotionStyle"
+      @mouseenter="useFixedHostX11 && onRootMouseEnter()"
+      @mouseleave="useFixedHostX11 && onRootMouseLeave($event)"
     >
+      <!-- 黑滴效应外翻凹弧耳翼：贴靠顶/左/右边缘时与屏幕边界液态融合 -->
+      <template v-if="dockEdge === 'top'">
+        <svg
+          class="drop-ear drop-ear-top-left"
+          viewBox="0 0 12 12"
+          :style="topEarStyle"
+          aria-hidden="true"
+        >
+          <path d="M 0 0 L 12 0 L 12 12 Q 12 0 0 0 Z" fill="var(--di-bg)" />
+        </svg>
+        <svg
+          class="drop-ear drop-ear-top-right"
+          viewBox="0 0 12 12"
+          :style="topEarStyle"
+          aria-hidden="true"
+        >
+          <path d="M 0 0 L 12 0 Q 0 0 0 12 Z" fill="var(--di-bg)" />
+        </svg>
+      </template>
+      <template v-else-if="dockEdge === 'left'">
+        <svg
+          v-if="peelGapPx > 0"
+          class="drop-neck drop-neck-left"
+          :style="{ left: `${-peelGapPx}px`, width: `${peelGapPx + 2}px` }"
+          :viewBox="`0 0 ${peelGapPx + 2} ${contentHeight + edgeEar * 2}`"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path :d="sidePeelNeckPath" fill="var(--di-bg)" />
+        </svg>
+        <template v-else>
+          <svg class="drop-ear drop-ear-left-top" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M 0 0 L 0 12 L 12 12 Q 0 12 0 0 Z" fill="var(--di-bg)" />
+          </svg>
+          <svg class="drop-ear drop-ear-left-bottom" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M 0 0 L 12 0 Q 0 0 0 12 Z" fill="var(--di-bg)" />
+          </svg>
+        </template>
+      </template>
+      <template v-else-if="dockEdge === 'right'">
+        <svg
+          v-if="peelGapPx > 0"
+          class="drop-neck drop-neck-right"
+          :style="{ right: `${-peelGapPx}px`, width: `${peelGapPx + 2}px` }"
+          :viewBox="`0 0 ${peelGapPx + 2} ${contentHeight + edgeEar * 2}`"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path :d="sidePeelNeckPath" fill="var(--di-bg)" />
+        </svg>
+        <template v-else>
+          <svg class="drop-ear drop-ear-right-top" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M 12 0 L 12 12 L 0 12 Q 12 12 12 0 Z" fill="var(--di-bg)" />
+          </svg>
+          <svg class="drop-ear drop-ear-right-bottom" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M 12 0 L 0 0 Q 12 0 12 12 Z" fill="var(--di-bg)" />
+          </svg>
+        </template>
+      </template>
       <IslandExpandedCard
         v-if="isExpanded"
         :track="track"
@@ -995,7 +1521,11 @@ onBeforeUnmount(() => {
           <div
             class="lyric"
             :class="{ 'is-shrinking': shrinking }"
-            :style="{ width: `${lyricWidth}px`, opacity: lyricOpacity }"
+            :style="{
+              width: `${lyricWidth}px`,
+              maxWidth: useFixedHostX11 ? `${maxLyricSlotWidth}px` : undefined,
+              opacity: lyricOpacity,
+            }"
             @transitionend="onLyricTransitionEnd"
           >
             <div
@@ -1003,11 +1533,33 @@ onBeforeUnmount(() => {
               :style="
                 notchFusionEnabled
                   ? { width: `${lyricLayoutWidth}px`, transform: `scale(${lyricScale})` }
-                  : {}
+                  : useFixedHostX11
+                    ? { width: '100%' }
+                    : {}
               "
             >
-              <Transition name="lyric-roll">
-                <div :key="lyricContentKey" class="lyric-content">
+              <Transition
+                name="lyric-roll"
+                :css="!useFixedHostX11 || config.transition === 'smooth'"
+              >
+                <!-- 新旧歌词各自居中和缩放，离场时保留上一句的排版 -->
+                <div
+                  :key="lyricContentKey"
+                  class="lyric-content"
+                  :style="
+                    useFixedHostX11
+                      ? {
+                          width: 'max-content',
+                          marginLeft: '50%',
+                          translate: '-50% 0',
+                          scale:
+                            lyricWidth < rawLyricWidth
+                              ? `${lyricWidth / rawLyricWidth} 1`
+                              : undefined,
+                        }
+                      : undefined
+                  "
+                >
                   <div class="main-line">
                     <IslandLyricLine
                       v-if="fittedDisplayLine"
@@ -1055,14 +1607,12 @@ onBeforeUnmount(() => {
 .root {
   position: relative;
   align-self: flex-start;
-  overflow: hidden;
+  overflow: visible;
   box-sizing: border-box;
   cursor: move;
   user-select: none;
   color: var(--di-played);
-  transition:
-    border-radius 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
-    opacity 0.2s ease-out;
+  transition: opacity 0.2s ease-out;
 }
 .root.native-drag {
   -webkit-app-region: drag;
@@ -1073,54 +1623,140 @@ onBeforeUnmount(() => {
 .root.is-notch-fusion {
   width: 100%;
   height: var(--di-window-height);
+  overflow: hidden;
 }
 .root:not(.is-notch-fusion) {
-  width: fit-content;
-  height: var(--di-content-height);
-  background: var(--di-bg);
-}
-.root.is-snapped {
-  border-radius: 0 0 var(--di-snap-radius) var(--di-snap-radius);
-}
-.root.is-snapped.is-expanded:not(.is-notch-fusion) {
-  border-radius: 0 0 var(--di-card-radius) var(--di-card-radius);
+  display: flex;
+  align-items: var(--di-align-y);
+  justify-content: var(--di-align-x);
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--di-ear-x);
+  background: transparent;
 }
 .root.is-snapped.is-notch-fusion {
   background: transparent;
   border-radius: 0;
 }
-.root.is-floating {
-  background: var(--di-bg);
-  border-radius: 999px;
-}
-.root.is-floating.is-expanded {
-  border-radius: var(--di-card-radius);
-}
-.root.is-smooth:not(.is-notch-fusion) {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  background: transparent;
-}
-.root.is-smooth:not(.is-notch-fusion) .content {
+.root:not(.is-notch-fusion) .content {
   flex: 0 0 auto;
   width: fit-content;
+  height: var(--di-content-height);
   background: var(--di-bg);
+  transition:
+    border-radius 0.26s cubic-bezier(0.22, 0.61, 0.36, 1),
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.root.is-smooth:not(.is-notch-fusion) .content.is-expanded {
+.root:not(.is-notch-fusion) .content.is-pulling {
+  transition:
+    border-radius 0.1s ease-out,
+    transform 0.08s ease-out;
+}
+.root:not(.is-notch-fusion) .content.is-expanded {
   width: var(--di-card-width);
 }
-.root.is-smooth.is-snapped:not(.is-notch-fusion) .content {
-  border-radius: 0 0 var(--di-snap-radius) var(--di-snap-radius);
+.drop-ear {
+  position: absolute;
+  width: var(--di-edge-ear);
+  height: var(--di-edge-ear);
+  pointer-events: none;
+  overflow: visible;
+  animation: ear-bloom 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
 }
-.root.is-smooth.is-snapped.is-expanded:not(.is-notch-fusion) .content {
-  border-radius: 0 0 var(--di-card-radius) var(--di-card-radius);
+.drop-ear-top-left {
+  right: calc(100% - 0.5px);
+  top: 0;
+  transform-origin: right top;
 }
-.root.is-smooth.is-floating:not(.is-notch-fusion) .content {
-  border-radius: 999px;
+.drop-ear-top-right {
+  left: calc(100% - 0.5px);
+  top: 0;
+  transform-origin: left top;
 }
-.root.is-smooth.is-floating.is-expanded:not(.is-notch-fusion) .content {
-  border-radius: var(--di-card-radius);
+.drop-ear-left-top {
+  left: 0;
+  bottom: calc(100% - 0.5px);
+  transform-origin: left bottom;
+}
+.drop-ear-left-bottom {
+  left: 0;
+  top: calc(100% - 0.5px);
+  transform-origin: left top;
+}
+.drop-ear-right-top {
+  right: 0;
+  bottom: calc(100% - 0.5px);
+  transform-origin: right bottom;
+}
+.drop-ear-right-bottom {
+  right: 0;
+  top: calc(100% - 0.5px);
+  transform-origin: right top;
+}
+.drop-neck {
+  position: absolute;
+  top: calc(-1 * var(--di-edge-ear));
+  height: calc(100% + var(--di-edge-ear) * 2);
+  pointer-events: none;
+}
+.content.pulse-snap-top {
+  transform-origin: center top;
+  animation: magnetic-settle-top 0.34s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+.content.pulse-snap-left {
+  transform-origin: left center;
+  animation: magnetic-settle-side 0.34s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+.content.pulse-snap-right {
+  transform-origin: right center;
+  animation: magnetic-settle-side 0.34s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+.content.pulse-detach {
+  transform-origin: center center;
+  animation: magnetic-detach 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes ear-bloom {
+  0% {
+    transform: scale(0);
+    opacity: 0.2;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes magnetic-settle-top {
+  0% {
+    transform: scaleY(1.06) scaleX(0.97);
+  }
+  55% {
+    transform: scaleY(0.975) scaleX(1.015);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes magnetic-settle-side {
+  0% {
+    transform: scaleX(1.055) scaleY(0.97);
+  }
+  55% {
+    transform: scaleX(0.98) scaleY(1.015);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes magnetic-detach {
+  0% {
+    transform: scale(0.95, 1.04);
+  }
+  60% {
+    transform: scale(1.02, 0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 .notch-shape {
   position: absolute;
@@ -1164,12 +1800,6 @@ onBeforeUnmount(() => {
 }
 .content.has-compact-control .lyric-scale {
   opacity: 0.22;
-}
-.root:not(.is-notch-fusion) .content {
-  width: fit-content;
-}
-.root:not(.is-notch-fusion) .content.is-expanded {
-  width: var(--di-card-width);
 }
 .root.is-notch-fusion .content {
   width: 100%;

@@ -27,6 +27,7 @@ import {
   applyDesktopLyricLock,
   applyDesktopLyricAlwaysOnTop,
   applyDynamicIslandAlwaysOnTop,
+  applyDynamicIslandCSSDrag,
   applyDynamicIslandSnapCentered,
   applyDynamicIslandNotchFusion,
   applyTaskbarLyricLayout,
@@ -47,6 +48,7 @@ import { requestAllDataReset } from "@main/services/dataReset";
  * 应用配置写入后的副作用
  * @param keyPath - 配置路径
  * @param value - 新值
+ * @param notifyWindows - 是否通知相关窗口配置已变更
  */
 const applyConfigChange = async (
   keyPath: string,
@@ -130,6 +132,9 @@ const applyConfigChange = async (
     case "dynamicIsland.alwaysOnTop":
       applyDynamicIslandAlwaysOnTop(value as boolean);
       break;
+    case "dynamicIsland.useCSSDrag":
+      applyDynamicIslandCSSDrag(value as boolean);
+      break;
     case "dynamicIsland.snapCentered":
       applyDynamicIslandSnapCentered(value as boolean);
       break;
@@ -164,7 +169,7 @@ const applyConfigChange = async (
   }
 };
 
-/** 整盘替换也复用逐项写入的真实副作用，窗口配置最后各广播一次。 */
+/** 恢复整套配置时重新应用各项设置，最后统一通知相关窗口 */
 const applyAllConfigChanges = async (): Promise<void> => {
   const paths: ConfigPath[] = [
     "player.keepScreenAwake",
@@ -186,6 +191,7 @@ const applyAllConfigChanges = async (): Promise<void> => {
     "desktopLyric.locked",
     "desktopLyric.alwaysOnTop",
     "dynamicIsland.alwaysOnTop",
+    "dynamicIsland.useCSSDrag",
     "dynamicIsland.snapCentered",
     "dynamicIsland.notchFusion",
     "taskbarLyric.position",

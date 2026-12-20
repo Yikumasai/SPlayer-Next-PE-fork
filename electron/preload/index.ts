@@ -7,7 +7,12 @@ import type { PlayerEvent } from "@shared/types/player";
 import type { PlaybackQueueSnapshot } from "@shared/types/music";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
-import type { ExternalApiStatus, McpStatus, TaskbarLyricSettings } from "@shared/types/settings";
+import type {
+  DynamicIslandMode,
+  ExternalApiStatus,
+  McpStatus,
+  TaskbarLyricSettings,
+} from "@shared/types/settings";
 import type {
   PluginInfo,
   PluginGrant,
@@ -41,7 +46,11 @@ import type { UpdateEvent } from "@shared/types/update";
 import type { CloudUploadProgress } from "@shared/types/cloudUpload";
 import type { MusicCommentQuery } from "@shared/types/comment";
 import type { AiModelSaveInput } from "@shared/types/ai";
-import type { DesktopLyricUnlockButtonBounds, TaskbarLyricLayoutEvent } from "@shared/types/window";
+import type {
+  DesktopLyricUnlockButtonBounds,
+  DynamicIslandEdgePull,
+  TaskbarLyricLayoutEvent,
+} from "@shared/types/window";
 import type {
   LegacyPlaylistRecord,
   PlaylistAddTracksOptions,
@@ -492,18 +501,35 @@ const api = {
     move: (x: number, y: number) => ipcRenderer.send("dynamicIsland:move", x, y),
     // 拖拽结束后保存最终位置；主进程会在落点近顶部时自动吸附回居中
     saveState: () => ipcRenderer.send("dynamicIsland:saveState"),
-    // 渲染端上报目标宽度（可选同步高度），主进程立即 resize
-    resize: (width: number, height?: number) =>
-      ipcRenderer.send("dynamicIsland:resize", width, height),
+    /**
+     * 同步灵动岛窗口与可见区域的尺寸
+     * @param width - 窗口宽度
+     * @param height - 窗口高度
+     * @param visibleWidth - 可见主体宽度
+     * @param visibleHeight - 可见主体高度
+     */
+    resize: (width: number, height?: number, visibleWidth?: number, visibleHeight?: number) =>
+      ipcRenderer.send("dynamicIsland:resize", width, height, visibleWidth, visibleHeight),
     setShape: (width: number | null, height?: number | null) =>
       ipcRenderer.send("dynamicIsland:setShape", width, height),
     // 渲染端上报目标高度
     setHeight: (height: number) => ipcRenderer.send("dynamicIsland:setHeight", height),
     // 查询当前吸附模式
     getMode: () => ipcRenderer.invoke("dynamicIsland:getMode"),
-    // 订阅吸附模式变化：snapped（顶部居中）/ floating（自由位置）
-    onModeChange: (callback: (mode: "snapped" | "floating") => void) =>
-      subscribe<"snapped" | "floating">("dynamicIsland:modeChange", callback),
+    /**
+     * 订阅灵动岛停靠模式变化
+     * @param callback - 接收当前停靠模式
+     * @returns 取消订阅函数
+     */
+    onModeChange: (callback: (mode: DynamicIslandMode) => void) =>
+      subscribe("dynamicIsland:modeChange", callback),
+    /**
+     * 订阅拖动时的边缘磁吸与位置补偿
+     * @param callback - 接收当前吸附反馈
+     * @returns 取消订阅函数
+     */
+    onEdgePull: (callback: (pull: DynamicIslandEdgePull) => void) =>
+      subscribe("dynamicIsland:edgePull", callback),
     // 订阅主进程 screen 光标位置判定（用于悬停交互）
     onCursorInside: (callback: (inside: boolean) => void) =>
       subscribe<boolean>("dynamicIsland:cursorInside", callback),

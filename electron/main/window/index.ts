@@ -39,6 +39,7 @@ export {
   getDynamicIslandWindow,
   getDynamicIslandMode,
   applyDynamicIslandAlwaysOnTop,
+  applyDynamicIslandCSSDrag,
   applyDynamicIslandHeight,
   applyDynamicIslandShape,
   applyDynamicIslandWidth,

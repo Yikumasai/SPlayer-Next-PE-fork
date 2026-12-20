@@ -8,23 +8,70 @@ const mocks = vi.hoisted(() => ({
   showError: vi.fn(),
   quit: vi.fn(),
   logError: vi.fn(),
+  resizeIsland: vi.fn(),
+  island: {},
+  buildMenu: vi.fn(),
+  popup: vi.fn(),
+  storeGet: vi.fn(),
+  storeSet: vi.fn(),
+  broadcast: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
   app: { getName: () => "SPlayer", quit: mocks.quit },
   dialog: { showErrorBox: mocks.showError },
   ipcMain: { handle: mocks.handle, on: mocks.on },
+  Menu: { buildFromTemplate: mocks.buildMenu },
 }));
-vi.mock("@main/store", () => ({ store: { get: vi.fn() } }));
+vi.mock("@main/store", () => ({ store: { get: mocks.storeGet, set: mocks.storeSet } }));
+vi.mock("@main/services/playerControl", () => ({ playerControl: {} }));
+vi.mock("@main/services/nowPlaying", () => ({ lightSnapshot: () => ({ track: null }) }));
+vi.mock("@main/utils/broadcast", () => ({ broadcast: mocks.broadcast }));
+vi.mock("@main/utils/i18n", () => ({ t: (key: string) => key }));
 vi.mock("@main/utils/config", () => ({ isWin: false }));
 vi.mock("@main/utils/logger", () => ({ coreLog: { error: mocks.logError } }));
 vi.mock("@main/utils/powerBlocker", () => ({ setPlayerExpanded: vi.fn() }));
 vi.mock("@main/window", () => ({
   getMainWindow: () => ({ webContents: mocks.sender }),
   showReadyMainWindow: mocks.showReady,
+  applyDynamicIslandWidth: mocks.resizeIsland,
+  getDynamicIslandWindow: () => mocks.island,
 }));
 
 import { registerWindowIpc } from "./window";
+
+describe("灵动岛窗口 IPC", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    registerWindowIpc(vi.fn());
+  });
+
+  it("分别传递固定窗口和可见区域的宽高", () => {
+    const resize = mocks.on.mock.calls.find(([channel]) => channel === "dynamicIsland:resize")![1];
+    resize({}, 652, 218, 210, 56);
+    expect(mocks.resizeIsland).toHaveBeenCalledExactlyOnceWith(652, 218, 210, 56);
+  });
+
+  it("从右键菜单开启悬停卡片后广播新配置", () => {
+    mocks.storeGet
+      .mockReturnValueOnce({ expandOnHover: false })
+      .mockReturnValue({ expandOnHover: true });
+    mocks.buildMenu.mockReturnValue({ popup: mocks.popup });
+    const showMenu = mocks.on.mock.calls.find(
+      ([channel]) => channel === "dynamicIsland:showContextMenu",
+    )![1];
+    showMenu({});
+    expect(mocks.popup).toHaveBeenCalledWith({ window: mocks.island });
+    const items = mocks.buildMenu.mock.calls[0][0];
+    const toggle = items.find((item: { label?: string }) => item.label === "expandOnHover");
+    expect(toggle.checked).toBe(false);
+    toggle.click({ checked: true });
+    expect(mocks.storeSet).toHaveBeenCalledWith("dynamicIsland.expandOnHover", true);
+    expect(mocks.broadcast).toHaveBeenCalledWith("dynamicIsland:configChange", {
+      expandOnHover: true,
+    });
+  });
+});
 
 describe("启动窗口 IPC 职责", () => {
   const complete = vi.fn();
