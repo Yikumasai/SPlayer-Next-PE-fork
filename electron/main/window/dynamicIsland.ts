@@ -5,7 +5,7 @@ import { createWindow } from "./create";
 import { isWayland } from "./wayland";
 import { store } from "@main/store";
 import { broadcast } from "@main/utils/broadcast";
-import { isMac } from "@main/utils/config";
+import { isLinux, isMac } from "@main/utils/config";
 import { setTrayDynamicIsland } from "@main/services/tray";
 import { isAppQuitting } from "@main/utils/lifecycle";
 import { DYNAMIC_ISLAND_BASE_HEIGHT } from "@shared/defaults/settings";
@@ -28,6 +28,8 @@ const RETINA_NOTCH_HEIGHT = 29;
 const NOTCH_TOP_OFFSET = 0;
 /** 顶部额外填充：窗口上移到顶边后保持底部视觉位置不抖动 */
 const NOTCH_TOP_FILL = 3;
+/** Wayland 下用于放开上限约束的最大宽度，避免用目标尺寸收紧 maxSize 触发 KWin 居中重定位 */
+const WAYLAND_MAX_WIDTH = 10000;
 /** 高度安全边界：渲染端上报值受这里 clamp，避免极端值导致窗口异常 */
 const MIN_HEIGHT = 14;
 /** 高度上限：覆盖 200% 缩放悬停控制卡片（含歌词行）与 macOS 刘海融合余量 */
@@ -50,6 +52,8 @@ const CURSOR_POLL_MS = 100;
  */
 const cachedSize = { width: INITIAL_WIDTH, height: 40 };
 let activeShapeWidth: number | null = null;
+let activeShapeHeight: number | null = null;
+let hasCustomShape = false;
 
 /** 当前是否启用刘海融合，仅 macOS 生效 */
 const isNotchFusionEnabled = (): boolean => isMac && store.get("dynamicIsland").notchFusion;
@@ -295,16 +299,16 @@ export const applyDynamicIslandNotchFusion = (enabled: boolean): void => {
 };
 
 /**
- * 在原生 Wayland 下同步窗口尺寸与 min/max 约束，避免非可缩放窗口放大后无法回缩
+ * 在原生 Wayland 下同步窗口尺寸
+ * 保持宽松的 min/max 上限并直接 setSize，避免收紧 maxSize 触发 KWin 以旧窗口中心点重定位
  * @param win - 灵动岛窗口实例
  * @param width - 目标宽度
  * @param height - 目标高度
  */
 const applyWaylandSize = (win: BrowserWindow, width: number, height: number): void => {
   win.setMinimumSize(1, 1);
-  win.setMaximumSize(width, height);
+  win.setMaximumSize(WAYLAND_MAX_WIDTH, MAX_HEIGHT);
   win.setSize(width, height);
-  win.setMinimumSize(width, height);
 };
 
 /**
@@ -320,9 +324,17 @@ export const applyDynamicIslandHeight = (height: number): void => {
   if (isWayland) {
     applyWaylandSize(win, cachedSize.width, h);
   } else if (saved.mode === "snapped") {
+    if (isLinux) {
+      win.setMinimumSize(1, 1);
+      win.setMaximumSize(WAYLAND_MAX_WIDTH, MAX_HEIGHT);
+    }
     const pos = computeSnappedPos();
     win.setBounds({ x: pos.x, y: pos.y, width: cachedSize.width, height: h });
   } else {
+    if (isLinux) {
+      win.setMinimumSize(1, 1);
+      win.setMaximumSize(WAYLAND_MAX_WIDTH, MAX_HEIGHT);
+    }
     const bounds = win.getBounds();
     win.setBounds({ x: bounds.x, y: bounds.y, width: cachedSize.width, height: h });
   }
@@ -332,8 +344,9 @@ export const applyDynamicIslandHeight = (height: number): void => {
 /**
  * 按屏幕宽度限制窗口尺寸，原生 Wayland 只调整大小
  * @param width - 渲染端计算的目标宽度
+ * @param height - 可选的目标高度，传入时与宽度合并为一次窗口缩放
  */
-export const applyDynamicIslandWidth = (width: number): void => {
+export const applyDynamicIslandWidth = (width: number, height?: number): void => {
   const win = getDynamicIslandWindow();
   if (!win) return;
   const bounds = win.getBounds();
@@ -344,13 +357,24 @@ export const applyDynamicIslandWidth = (width: number): void => {
   const newWidth = clampWidth(width, display);
   const oldWidth = cachedSize.width;
   cachedSize.width = newWidth;
+  if (typeof height === "number") {
+    cachedSize.height = clampHeight(height);
+  }
   const saved = store.get("windowStates.dynamicIsland");
   if (isWayland) {
     applyWaylandSize(win, newWidth, cachedSize.height);
   } else if (saved.mode === "snapped") {
+    if (isLinux) {
+      win.setMinimumSize(1, 1);
+      win.setMaximumSize(WAYLAND_MAX_WIDTH, MAX_HEIGHT);
+    }
     const pos = computeSnappedPos(display);
     win.setBounds({ x: pos.x, y: pos.y, width: newWidth, height: cachedSize.height });
   } else {
+    if (isLinux) {
+      win.setMinimumSize(1, 1);
+      win.setMaximumSize(WAYLAND_MAX_WIDTH, MAX_HEIGHT);
+    }
     // 保持中心点不变
     const centerX = bounds.x + Math.round(oldWidth / 2);
     const newX = centerX - Math.round(newWidth / 2);
@@ -362,27 +386,47 @@ export const applyDynamicIslandWidth = (width: number): void => {
 const updateDynamicIslandShape = (): void => {
   const win = getDynamicIslandWindow();
   if (!win || isMac) return;
-  if (activeShapeWidth === null) {
-    win.setShape([]);
+  if (activeShapeWidth === null && activeShapeHeight === null) {
+    if (!hasCustomShape) return;
+    hasCustomShape = false;
+    // Linux X11 + KWin 下传空数组 setShape([]) 可能把透明窗口裁成不可见，改用完整矩形恢复
+    if (isLinux) {
+      win.setShape([{ x: 0, y: 0, width: cachedSize.width, height: cachedSize.height }]);
+    } else {
+      win.setShape([]);
+    }
     return;
   }
-  const shapeWidth = Math.min(cachedSize.width, Math.max(1, Math.round(activeShapeWidth)));
+  hasCustomShape = true;
+  const shapeWidth =
+    activeShapeWidth === null
+      ? cachedSize.width
+      : Math.min(cachedSize.width, Math.max(1, Math.round(activeShapeWidth)));
+  const shapeHeight =
+    activeShapeHeight === null
+      ? cachedSize.height
+      : Math.min(cachedSize.height, Math.max(1, Math.round(activeShapeHeight)));
   win.setShape([
     {
       x: Math.round((cachedSize.width - shapeWidth) / 2),
       y: 0,
       width: shapeWidth,
-      height: cachedSize.height,
+      height: shapeHeight,
     },
   ]);
 };
 
 /**
- * 裁切透明宿主的有效区域，避免保留宽度的透明两侧阻挡鼠标
- * @param width - 居中的有效宽度，null 表示恢复完整窗口
+ * 裁切透明宿主的有效区域，避免保留宽高的透明区域阻挡鼠标
+ * @param width - 居中的有效宽度，null 表示使用完整窗口宽度
+ * @param height - 贴顶的有效高度，null 或省略表示使用完整窗口高度
  */
-export const applyDynamicIslandShape = (width: number | null): void => {
+export const applyDynamicIslandShape = (
+  width: number | null,
+  height: number | null = null,
+): void => {
   activeShapeWidth = width;
+  activeShapeHeight = height;
   updateDynamicIslandShape();
 };
 
@@ -551,7 +595,7 @@ export const createDynamicIslandWindow = (): BrowserWindow => {
     frame: false,
     transparent: true,
     hasShadow: false,
-    resizable: false,
+    resizable: isLinux,
     movable: true,
     minimizable: false,
     maximizable: false,
@@ -596,6 +640,8 @@ export const createDynamicIslandWindow = (): BrowserWindow => {
   dynamicIslandWindow.on("closed", () => {
     stopCursorPolling();
     activeShapeWidth = null;
+    activeShapeHeight = null;
+    hasCustomShape = false;
     dynamicIslandWindow = null;
     lastBroadcastMode = null;
     setTrayDynamicIsland(false);

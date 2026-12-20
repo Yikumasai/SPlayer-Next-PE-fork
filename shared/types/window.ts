@@ -119,10 +119,10 @@ export interface DynamicIslandApi {
   move: (x: number, y: number) => void;
   /** 拖拽结束后存最终位置；主进程在落点近顶部时会自动吸附回居中 */
   saveState: () => void;
-  /** 渲染端上报目标宽度，主进程立即 resize */
-  resize: (width: number) => void;
+  /** 渲染端上报目标宽度（可选同时上报高度，避免展开/收起时分两次缩放） */
+  resize: (width: number, height?: number) => void;
   /** 调整透明宿主的有效区域，null 恢复完整窗口 */
-  setShape: (width: number | null) => void;
+  setShape: (width: number | null, height?: number | null) => void;
   /** 渲染端上报目标高度 */
   setHeight: (height: number) => void;
   /** 查询当前吸附模式（HMR 后主进程不会主动重发，需主动拉取） */

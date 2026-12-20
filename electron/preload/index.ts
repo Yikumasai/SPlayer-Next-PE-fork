@@ -492,9 +492,11 @@ const api = {
     move: (x: number, y: number) => ipcRenderer.send("dynamicIsland:move", x, y),
     // 拖拽结束后保存最终位置；主进程会在落点近顶部时自动吸附回居中
     saveState: () => ipcRenderer.send("dynamicIsland:saveState"),
-    // 渲染端上报目标宽度，主进程立即 resize
-    resize: (width: number) => ipcRenderer.send("dynamicIsland:resize", width),
-    setShape: (width: number | null) => ipcRenderer.send("dynamicIsland:setShape", width),
+    // 渲染端上报目标宽度（可选同步高度），主进程立即 resize
+    resize: (width: number, height?: number) =>
+      ipcRenderer.send("dynamicIsland:resize", width, height),
+    setShape: (width: number | null, height?: number | null) =>
+      ipcRenderer.send("dynamicIsland:setShape", width, height),
     // 渲染端上报目标高度
     setHeight: (height: number) => ipcRenderer.send("dynamicIsland:setHeight", height),
     // 查询当前吸附模式

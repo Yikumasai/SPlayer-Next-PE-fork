@@ -202,12 +202,12 @@ export const registerWindowIpc = (onStartupComplete: () => void): void => {
     saveDynamicIslandState();
   });
 
-  // 灵动岛宽度变化：渲染端上报目标宽度
-  ipcMain.on("dynamicIsland:resize", (_event, width: number) => {
-    applyDynamicIslandWidth(width);
+  // 灵动岛尺寸变化：渲染端上报目标宽度（可选同时更新高度）
+  ipcMain.on("dynamicIsland:resize", (_event, width: number, height?: number) => {
+    applyDynamicIslandWidth(width, height);
   });
-  ipcMain.on("dynamicIsland:setShape", (_event, width: number | null) => {
-    applyDynamicIslandShape(width);
+  ipcMain.on("dynamicIsland:setShape", (_event, width: number | null, height?: number | null) => {
+    applyDynamicIslandShape(width, height);
   });
 
   // 灵动岛高度变化

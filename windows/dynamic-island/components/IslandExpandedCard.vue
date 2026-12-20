@@ -33,6 +33,7 @@ const emit = defineEmits<{
   (e: "open-settings"): void;
   (e: "close"): void;
   (e: "seeking-change", seeking: boolean): void;
+  (e: "hover-enter"): void;
 }>();
 
 const progressBarRef = ref<HTMLElement | null>(null);
@@ -208,9 +209,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="expanded-card" :class="{ 'is-wayland': isWayland }" :style="cardStyle">
-    <div v-if="isWayland" class="card-drag-bar no-dblclick" title="拖动灵动岛" @dblclick.stop>
-      <span class="card-drag-pill" />
-    </div>
+    <!-- 原生 Wayland 外缘 10px 透明边界感应条：与卡片内容同级，仅感知移出卡片，不遮挡内部整卡拖动 -->
+    <template v-if="isWayland">
+      <div class="card-edge edge-top no-drag" @mouseenter="emit('hover-enter')" />
+      <div class="card-edge edge-bottom no-drag" @mouseenter="emit('hover-enter')" />
+      <div class="card-edge edge-left no-drag" @mouseenter="emit('hover-enter')" />
+      <div class="card-edge edge-right no-drag" @mouseenter="emit('hover-enter')" />
+    </template>
+
     <div class="card-top">
       <button
         type="button"
@@ -227,19 +233,11 @@ onBeforeUnmount(() => {
           @error="($event.target as HTMLImageElement).src = DEFAULT_COVER"
         />
       </button>
-      <div class="card-meta" :class="{ 'no-drag': isWayland }">
+      <div class="card-meta" :class="{ 'wayland-drag-pass': isWayland }">
         <div class="card-title">{{ track?.title ?? "SPlayer Next Pro" }}</div>
         <div class="card-artist">{{ track ? artistsText : "未在播放" }}</div>
       </div>
       <div class="card-utils">
-        <div
-          v-if="isWayland"
-          class="util-btn drag-handle no-dblclick"
-          title="拖动灵动岛"
-          @dblclick.stop
-        >
-          <IconLucideGripVertical />
-        </div>
         <button
           type="button"
           class="icon-btn util-btn no-drag"
@@ -261,7 +259,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="card-lyric" :class="{ 'no-drag': isWayland }">
+    <div class="card-lyric" :class="{ 'wayland-drag-pass': isWayland }">
       <div class="card-lyric-main">
         <IslandLyricLine
           v-if="displayLine"
@@ -279,8 +277,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="card-progress no-drag" @dblclick.stop>
-      <span class="time-text">{{ formatTime(displayPositionMs) }}</span>
+    <div class="card-progress" @dblclick.stop>
+      <span class="time-text" :class="{ 'wayland-drag-pass': isWayland }">
+        {{ formatTime(displayPositionMs) }}
+      </span>
       <div
         ref="progressBarRef"
         class="progress-hit no-drag"
@@ -299,10 +299,12 @@ onBeforeUnmount(() => {
           <div v-if="canSeek" class="progress-thumb" :style="{ left: `${progressPercent}%` }" />
         </div>
       </div>
-      <span class="time-text">{{ formatTime(durationMs) }}</span>
+      <span class="time-text" :class="{ 'wayland-drag-pass': isWayland }">
+        {{ formatTime(durationMs) }}
+      </span>
     </div>
 
-    <div class="card-controls no-drag">
+    <div class="card-controls">
       <button
         type="button"
         class="icon-btn side-btn no-drag"
@@ -360,63 +362,65 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .expanded-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   width: 100%;
   height: 100%;
-  padding: calc(11px * var(--di-card-scale)) calc(14px * var(--di-card-scale));
+  padding: calc(12px * var(--di-card-scale)) calc(14px * var(--di-card-scale));
   gap: calc(6px * var(--di-card-scale));
   box-sizing: border-box;
   user-select: none;
 }
 
-.expanded-card.is-wayland {
-  padding-top: calc(4px * var(--di-card-scale));
+.card-edge {
+  position: absolute;
+  z-index: 0;
 }
 
-.card-drag-bar {
-  flex: 0 0 auto;
-  height: calc(12px * var(--di-card-scale));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: move;
-  -webkit-app-region: drag;
+.edge-top {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 10px;
 }
 
-.card-drag-pill {
-  width: calc(34px * var(--di-card-scale));
-  height: calc(3px * var(--di-card-scale));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--di-played) 32%, transparent);
+.edge-bottom {
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 10px;
+}
+
+.edge-left {
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 10px;
+}
+
+.edge-right {
+  top: 10px;
+  bottom: 10px;
+  right: 0;
+  width: 10px;
+}
+
+.wayland-drag-pass {
   pointer-events: none;
-  transition: background-color 0.15s ease;
-}
-
-.card-drag-bar:hover .card-drag-pill {
-  background: color-mix(in srgb, var(--di-played) 65%, transparent);
 }
 
 .no-drag {
   -webkit-app-region: no-drag;
 }
 
-.drag-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  cursor: move;
-  -webkit-app-region: drag;
-}
-
-.drag-handle :deep(svg) {
-  pointer-events: none;
-}
-
-.drag-handle:hover {
-  background: color-mix(in srgb, var(--di-played) 16%, transparent);
+.card-top,
+.card-lyric,
+.card-progress,
+.card-controls {
+  position: relative;
+  z-index: 1;
 }
 
 .card-top {

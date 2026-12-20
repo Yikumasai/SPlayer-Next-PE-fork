@@ -40,13 +40,15 @@ const MAX_WINDOW_WIDTH = 620;
 const MAX_WINDOW_WIDTH_RATIO = 0.55;
 const MIN_LYRIC_SCALE = 0.78;
 const CARD_BASE_WIDTH = 340;
-const CARD_BASE_HEIGHT = 184;
+const CARD_BASE_HEIGHT = 178;
 const CARD_SUBLINE_EXTRA = 18;
-const WAYLAND_GRIP_WIDTH = 24;
+const WAYLAND_GRIP_WIDTH = 28;
+const WAYLAND_CARD_EDGE_MARGIN = 4;
 const HOVER_EXPAND_DELAY_MS = 160;
-const HOVER_COLLAPSE_DELAY_MS = 240;
+const HOVER_COLLAPSE_DELAY_MS = 180;
 
 const { isWayland } = window.api.system;
+const rootRef = ref<HTMLElement | null>(null);
 
 /* 悬停与展开控制卡片状态 */
 const hovering = ref(false);
@@ -253,9 +255,48 @@ const computeWindowWidth = (lyricPx: number): number => {
   );
 };
 
-/* 调整窗口宽度 */
-const resizeWindow = (lyricPx: number): void => {
+/* 记录最近一次已随 resize 原子同步给主进程的高度，避免重复发 setHeight */
+let lastSyncedHeight: number | null = null;
+
+/** 原生 Wayland 宿主高度：固定容纳当前模式下的最大内容高度，避免展开/收起缩放窗口导致 KWin 重定位 */
+const waylandHostHeight = computed(() =>
+  config.expandOnHover
+    ? Math.round((CARD_BASE_HEIGHT + CARD_SUBLINE_EXTRA) * cardScale.value)
+    : mainRowHeight.value + subRowHeight.value,
+);
+let waylandHostWidth = 0;
+let lastWaylandHostWidth = 0;
+let lastWaylandHostHeight = 0;
+
+/**
+ * 原生 Wayland 下保持宿主窗口不随展开/收起缩小，仅用 setShape 同步可见与可交互区域
+ * @param visibleWidth - 当前可见胶囊或卡片的宽度
+ * @param visibleHeight - 当前可见胶囊或卡片的高度
+ */
+const syncWaylandRegion = (visibleWidth: number, visibleHeight: number): void => {
+  const minWidth = Math.max(visibleWidth, config.expandOnHover ? cardWidth.value : 0);
+  if (minWidth > waylandHostWidth) waylandHostWidth = minWidth;
+  const hostHeight = Math.max(visibleHeight, waylandHostHeight.value);
+  if (waylandHostWidth !== lastWaylandHostWidth || hostHeight !== lastWaylandHostHeight) {
+    lastWaylandHostWidth = waylandHostWidth;
+    lastWaylandHostHeight = hostHeight;
+    window.api.dynamicIsland.resize(waylandHostWidth, hostHeight);
+  }
+  window.api.dynamicIsland.setShape(visibleWidth, visibleHeight);
+};
+
+/* 调整窗口宽度（可选同步高度） */
+const resizeWindow = (lyricPx: number, syncHeight = false): void => {
   const targetWidth = computeWindowWidth(lyricPx);
+  if (isWayland) {
+    if (pendingWindowShrinkTimer !== null) {
+      window.clearTimeout(pendingWindowShrinkTimer);
+      pendingWindowShrinkTimer = null;
+    }
+    syncWaylandRegion(targetWidth, windowHeight.value);
+    return;
+  }
+  const nextHeight = syncHeight ? windowHeight.value : undefined;
   if (config.transition === "smooth" && !notchFusionEnabled.value) {
     if (pendingWindowShrinkTimer !== null) {
       window.clearTimeout(pendingWindowShrinkTimer);
@@ -263,7 +304,8 @@ const resizeWindow = (lyricPx: number): void => {
     }
     const currentWidth = Math.max(1, viewportWidth.value);
     if (targetWidth >= currentWidth) {
-      window.api.dynamicIsland.resize(targetWidth);
+      if (nextHeight !== undefined) lastSyncedHeight = nextHeight;
+      window.api.dynamicIsland.resize(targetWidth, nextHeight);
     }
     if (targetWidth >= smoothShapeWidth) {
       smoothShapeWidth = targetWidth;
@@ -286,7 +328,8 @@ const resizeWindow = (lyricPx: number): void => {
       window.clearTimeout(pendingWindowShrinkTimer);
       pendingWindowShrinkTimer = null;
     }
-    window.api.dynamicIsland.resize(targetWidth);
+    if (nextHeight !== undefined) lastSyncedHeight = nextHeight;
+    window.api.dynamicIsland.resize(targetWidth, nextHeight);
     return;
   }
 
@@ -296,7 +339,8 @@ const resizeWindow = (lyricPx: number): void => {
       window.clearTimeout(pendingWindowShrinkTimer);
       pendingWindowShrinkTimer = null;
     }
-    window.api.dynamicIsland.resize(targetWidth);
+    if (nextHeight !== undefined) lastSyncedHeight = nextHeight;
+    window.api.dynamicIsland.resize(targetWidth, nextHeight);
     requestAnimationFrame(() => {
       animatedShapeWidth.value = targetWidth;
     });
@@ -315,10 +359,10 @@ const resizeWindow = (lyricPx: number): void => {
   }, 520);
 };
 
-const applyMeasuredWidth = (targetPx: number): void => {
+const applyMeasuredWidth = (targetPx: number, syncHeight = false): void => {
   rawLyricWidth.value = targetPx;
   lyricWidth.value = getLyricSlotWidth(targetPx);
-  resizeWindow(targetPx);
+  resizeWindow(targetPx, syncHeight);
 };
 
 const truncateTextToWidth = (text: string, maxWidth: number, sizePx: number): string => {
@@ -465,11 +509,11 @@ watch(isExpanded, (expanded) => {
   phase = "idle";
   if (expanded) {
     syncDisplayLyric();
-    resizeWindow(rawLyricWidth.value);
+    resizeWindow(rawLyricWidth.value, true);
     return;
   }
   syncDisplayLyric();
-  applyMeasuredWidth(measureTarget());
+  applyMeasuredWidth(measureTarget(), true);
 });
 
 /* 开关切换后立即重算副行 + 同步窗口宽度，不走 swap 动画 */
@@ -709,11 +753,47 @@ const onRootMouseEnter = (): void => {
 };
 
 /**
- * 鼠标移出灵动岛时更新悬停状态
- * 非 Wayland 模式下同时由主进程全局光标轮询兜底
+ * 判断 Wayland 展开卡片上的 mouseleave 坐标是否仍位于卡片内部
+ * 光标从控件/外缘感应条移入卡片可拖动区域时仍在卡片内，不应触发收起
+ * @param event - 鼠标移出事件
+ * @returns 坐标是否严格处于卡片边界内侧
  */
-const onRootMouseLeave = (): void => {
-  if (isWayland || (!cssDragEnabled.value && !isSeekingCard.value)) {
+const isPointInsideCard = (event: MouseEvent): boolean => {
+  const el = rootRef.value;
+  if (!el) return false;
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= WAYLAND_CARD_EDGE_MARGIN * 2 || rect.height <= WAYLAND_CARD_EDGE_MARGIN * 2) {
+    return false;
+  }
+  const x = event.clientX - rect.left;
+  const y = event.clientY - rect.top;
+  return (
+    x > WAYLAND_CARD_EDGE_MARGIN &&
+    x < rect.width - WAYLAND_CARD_EDGE_MARGIN &&
+    y > WAYLAND_CARD_EDGE_MARGIN &&
+    y < rect.height - WAYLAND_CARD_EDGE_MARGIN
+  );
+};
+
+/**
+ * 鼠标移出灵动岛时更新悬停状态
+ * 原生 Wayland 卡片态仅在光标真正离开外缘时收起，非 Wayland 由全局光标轮询兜底
+ * @param event - 鼠标移出事件
+ */
+const onRootMouseLeave = (event: MouseEvent): void => {
+  if (isWayland) {
+    if (isExpanded.value && isPointInsideCard(event)) return;
+    hovering.value = false;
+    return;
+  }
+  if (!cssDragEnabled.value && !isSeekingCard.value) {
+    hovering.value = false;
+  }
+};
+
+/** 原生 Wayland 下窗口失焦时收起卡片，兜底极快甩出光标越过边界条的场景 */
+const onWindowBlur = (): void => {
+  if (isWayland && !isSeekingCard.value) {
     hovering.value = false;
   }
 };
@@ -752,15 +832,34 @@ let pendingWindowShrinkTimer: number | null = null;
 watch(
   windowHeight,
   (h) => {
+    if (isWayland) {
+      syncWaylandRegion(computeWindowWidth(rawLyricWidth.value), h);
+      return;
+    }
+    if (lastSyncedHeight === h) {
+      lastSyncedHeight = null;
+      return;
+    }
+    lastSyncedHeight = null;
     window.api.dynamicIsland.setHeight(h);
   },
   /* flush: "post" 让同一批响应式变化合并后只发一次 IPC */
   { flush: "post" },
 );
 
+watch(
+  waylandHostHeight,
+  () => {
+    if (!isWayland) return;
+    syncWaylandRegion(computeWindowWidth(rawLyricWidth.value), windowHeight.value);
+  },
+  { flush: "post" },
+);
+
 onMounted(async () => {
   syncViewportSize();
   window.addEventListener("resize", syncViewportSize);
+  if (isWayland) window.addEventListener("blur", onWindowBlur);
   document.fonts.addEventListener("loadingdone", refreshTextWidth);
   // 初始窗口宽度匹配 fallback 文本宽度，避免启动时窗口偏心
   resizeWindow(rawLyricWidth.value);
@@ -797,6 +896,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", syncViewportSize);
+  if (isWayland) window.removeEventListener("blur", onWindowBlur);
   document.fonts.removeEventListener("loadingdone", refreshTextWidth);
   clearHoverTimers();
   if (pendingWindowShrinkTimer !== null) {
@@ -814,6 +914,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
+    ref="rootRef"
     class="root"
     :class="[
       mode === 'snapped' ? 'is-snapped' : 'is-floating',
@@ -874,6 +975,7 @@ onBeforeUnmount(() => {
         @open-settings="openSettings"
         @close="closeIsland"
         @seeking-change="isSeekingCard = $event"
+        @hover-enter="onRootMouseEnter"
       />
       <template v-else>
         <div
@@ -930,12 +1032,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-        <div
-          v-if="isWayland"
-          class="wayland-drag-handle no-dblclick"
-          title="拖动灵动岛"
-          @dblclick.stop
-        >
+        <div v-if="isWayland" class="wayland-drag-handle" aria-hidden="true">
           <IconLucideGripVertical />
         </div>
         <button
@@ -1104,10 +1201,10 @@ onBeforeUnmount(() => {
   user-select: none;
   pointer-events: none;
 }
-/* 必须作为 compact-interactive 的同级节点，避免被父级 no-drag 扣掉拖动区域 */
+/* 与 desktop-lyric 一致：pointer-events: none 让事件直达 .root.native-drag */
 .wayland-drag-handle {
   flex: 0 0 auto;
-  width: 24px;
+  width: 28px;
   height: 100%;
   padding-right: calc(var(--di-padx) * 0.5);
   box-sizing: content-box;
@@ -1115,18 +1212,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   color: var(--di-unplayed);
-  opacity: 0.55;
-  cursor: move;
-  -webkit-app-region: drag;
-  transition: opacity 0.15s ease;
-}
-.wayland-drag-handle:hover {
-  opacity: 0.95;
+  pointer-events: none;
 }
 .wayland-drag-handle :deep(svg) {
-  width: 14px;
-  height: 14px;
-  pointer-events: none;
+  width: 15px;
+  height: 15px;
 }
 .compact-play-btn {
   position: absolute;

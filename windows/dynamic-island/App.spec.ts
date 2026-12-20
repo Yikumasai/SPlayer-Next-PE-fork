@@ -79,6 +79,7 @@ const mountIsland = async (options?: {
   const closeDynamicIsland = vi.fn().mockResolvedValue(undefined);
   const setConfig = vi.fn().mockResolvedValue(undefined);
   const showContextMenu = vi.fn();
+  const setShape = vi.fn();
   const setHeight = vi.fn();
   const resize = vi.fn();
 
@@ -114,7 +115,7 @@ const mountIsland = async (options?: {
       }),
       onModeChange: vi.fn(() => () => {}),
       getMode: vi.fn().mockResolvedValue("snapped"),
-      setShape: vi.fn(),
+      setShape,
       setHeight,
       resize,
       move: vi.fn(),
@@ -141,6 +142,7 @@ const mountIsland = async (options?: {
     closeDynamicIsland,
     setConfig,
     showContextMenu,
+    setShape,
     setHeight,
     resize,
     emitCursor: (inside: boolean) => cursorCallback?.(inside),
@@ -166,7 +168,7 @@ afterEach(() => {
 });
 
 describe("灵动岛悬停交互与控制卡片", () => {
-  it("开启悬停展开卡片时，展开后展示实时歌词与完整播控，收起后恢复紧凑高度", async () => {
+  it("开启悬停展开卡片时，展开后展示实时歌词与完整播控，收起后原子恢复紧凑宽高", async () => {
     const {
       wrapper,
       dispatch,
@@ -174,7 +176,7 @@ describe("灵动岛悬停交互与控制卡片", () => {
       openSettings,
       closeDynamicIsland,
       setConfig,
-      setHeight,
+      resize,
       emitCursor,
     } = await mountIsland({ expandOnHover: true, showTranslation: true });
 
@@ -191,7 +193,7 @@ describe("灵动岛悬停交互与控制卡片", () => {
     expect(wrapper.get(".card-artist").text()).toBe("周杰伦");
     expect(wrapper.get(".card-lyric").text()).toContain("사실은 널 사랑해");
     expect(wrapper.get(".card-lyric-sub").text()).toBe("其实我爱你");
-    expect(setHeight).toHaveBeenLastCalledWith(202);
+    expect(resize).toHaveBeenLastCalledWith(expect.any(Number), 196);
 
     await wrapper.get(".play-btn").trigger("click");
     expect(dispatch).toHaveBeenCalledWith("pause");
@@ -244,11 +246,11 @@ describe("灵动岛悬停交互与控制卡片", () => {
     await slider.trigger("pointerup", { button: 0, clientX: 100, pointerId: 1 });
     expect(dispatch).toHaveBeenCalledWith("seekTo", { position: 113_000 });
 
-    // 松开后延迟收起，并恢复紧凑高度
-    vi.advanceTimersByTime(260);
+    // 松开后延迟收起，并原子恢复紧凑宽高
+    vi.advanceTimersByTime(200);
     await nextTick();
     expect(wrapper.find(".expanded-card").exists()).toBe(false);
-    expect(setHeight).toHaveBeenLastCalledWith(56);
+    expect(resize).toHaveBeenLastCalledWith(expect.any(Number), 56);
 
     wrapper.unmount();
   });
@@ -291,11 +293,12 @@ describe("灵动岛悬停交互与控制卡片", () => {
     wrapper.unmount();
   });
 
-  it("原生 Wayland 下交互区与拖动区为同级节点，避免父级 no-drag 吞掉拖动区域", async () => {
-    const { wrapper, focusMainWindow, showContextMenu, emitConfig } = await mountIsland({
-      expandOnHover: false,
-      isWayland: true,
-    });
+  it("原生 Wayland 下卡片内部移入拖动区维持展开，展开收起仅更新 setShape 不缩小宿主窗口", async () => {
+    const { wrapper, focusMainWindow, showContextMenu, emitConfig, resize, setShape } =
+      await mountIsland({
+        expandOnHover: false,
+        isWayland: true,
+      });
 
     const root = wrapper.get(".root");
     const content = wrapper.get(".content");
@@ -322,18 +325,42 @@ describe("灵动岛悬停交互与控制卡片", () => {
     await root.trigger("contextmenu");
     expect(showContextMenu).toHaveBeenCalledTimes(1);
 
-    // 展开卡片后，顶部拖动条与拖动手柄均不位于任何 no-drag 祖先内
-    emitConfig({ expandOnHover: true });
+    // 切换到平滑模式并展开卡片，验证内部区域不带 no-drag、外缘感应条存在
+    emitConfig({ expandOnHover: true, transition: "smooth" });
     await nextTick();
     vi.advanceTimersByTime(170);
     await nextTick();
-    expect(wrapper.get(".card-drag-bar").element.closest(".no-drag")).toBeNull();
-    expect(wrapper.get(".drag-handle").element.closest(".no-drag")).toBeNull();
+    expect(wrapper.findAll(".card-edge")).toHaveLength(4);
+    expect(wrapper.get(".card-meta").element.closest(".no-drag")).toBeNull();
+    expect(wrapper.get(".card-lyric").element.closest(".no-drag")).toBeNull();
 
-    await root.trigger("mouseleave");
-    vi.advanceTimersByTime(260);
+    vi.spyOn(root.element, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 340,
+      height: 178,
+      right: 340,
+      bottom: 178,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+
+    // 光标从按钮/边界条移入卡片内部拖动区（如歌词上方标题处）：不应收起
+    await root.trigger("mouseleave", { clientX: 160, clientY: 50 });
+    vi.advanceTimersByTime(300);
+    await nextTick();
+    expect(wrapper.find(".expanded-card").exists()).toBe(true);
+
+    // 光标真正移出卡片外缘：收起且不缩小宿主窗口，仅用 setShape 裁回胶囊区域
+    resize.mockClear();
+    setShape.mockClear();
+    await root.trigger("mouseleave", { clientX: 160, clientY: 0 });
+    vi.advanceTimersByTime(200);
     await nextTick();
     expect(wrapper.find(".expanded-card").exists()).toBe(false);
+    expect(resize).not.toHaveBeenCalled();
+    expect(setShape).toHaveBeenLastCalledWith(expect.any(Number), 40);
 
     wrapper.unmount();
   });

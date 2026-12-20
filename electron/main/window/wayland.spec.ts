@@ -85,15 +85,26 @@ it("Wayland 灵动岛按浮动模式显示，调整尺寸和保存时不改写�
   win.webContents.emit("did-finish-load");
   expect(win.webContents.send).toHaveBeenCalledWith("dynamicIsland:modeChange", "floating");
   island.applyDynamicIslandSnapCentered(true);
-  island.applyDynamicIslandHeight(178);
-  island.applyDynamicIslandWidth(340);
-  island.applyDynamicIslandHeight(40);
-  island.applyDynamicIslandWidth(220);
+  island.applyDynamicIslandWidth(340, 196);
+  island.applyDynamicIslandShape(220, 40);
   island.saveDynamicIslandState();
-  expect(win.setMinimumSize).toHaveBeenCalledWith(1, 1);
-  expect(win.setMaximumSize).toHaveBeenLastCalledWith(220, 40);
-  expect(win.setSize).toHaveBeenLastCalledWith(220, 40);
-  expect(win.setMinimumSize).toHaveBeenLastCalledWith(220, 40);
+  expect(win.setMinimumSize).toHaveBeenLastCalledWith(1, 1);
+  expect(win.setMaximumSize).toHaveBeenLastCalledWith(10000, 320);
+  expect(win.setSize).toHaveBeenLastCalledWith(340, 196);
+  expect(win.setShape).toHaveBeenLastCalledWith([{ x: 60, y: 0, width: 220, height: 40 }]);
   expect(win.setBounds).not.toHaveBeenCalled();
   expect(save).not.toHaveBeenCalledWith("windowStates.dynamicIsland", expect.anything());
+});
+
+it("Linux X11 灵动岛初始化与恢复整窗时不会传入空数组 setShape([])", async () => {
+  ozone.mockReturnValue("x11");
+  const island = await import("./dynamicIsland");
+  const win = island.createDynamicIslandWindow();
+  island.applyDynamicIslandShape(null);
+  island.applyDynamicIslandWidth(260, 40);
+  expect(win.setShape).not.toHaveBeenCalled();
+  island.applyDynamicIslandShape(220);
+  expect(win.setShape).toHaveBeenLastCalledWith([{ x: 20, y: 0, width: 220, height: 40 }]);
+  island.applyDynamicIslandShape(null);
+  expect(win.setShape).toHaveBeenLastCalledWith([{ x: 0, y: 0, width: 260, height: 40 }]);
 });
