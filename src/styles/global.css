@@ -51,6 +51,7 @@ body {
   background-color: var(--s-app-bg);
   color: rgb(var(--s-on-surface));
   font-family: var(--user-font, var(--app-font));
+  font-weight: var(--user-font-weight, normal);
 }
 
 html,

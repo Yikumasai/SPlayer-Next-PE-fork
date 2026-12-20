@@ -341,7 +341,8 @@ export const createAndroidWindowApi = (win: Window): Window["api"] => {
       focusMainWindow: async () => {},
       openSettings: async () => {},
       onOpenSettings: () => () => {},
-      listFonts: async () => ["Roboto", "Noto Sans CJK SC", "sans-serif"],
+      listFonts: async () =>
+        ["Roboto", "Noto Sans CJK SC", "sans-serif"].map((family) => ({ family, weights: [] })),
       fetchRemoteBytes: async (url) =>
         callBridge(bridge, "system:fetchRemoteBytes", [url], async () => {
           try {

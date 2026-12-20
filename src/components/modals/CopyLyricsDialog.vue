@@ -278,7 +278,10 @@ const handleExport = async (): Promise<void> => {
       fallbackColor: theme.coverColor,
       fonts: {
         global: settings.appearance.fontFamily,
+        globalWeight: settings.appearance.fontWeight,
         lyric: settings.lyric.fontFamily,
+        lyricWeight: settings.lyric.fontFamily ? settings.lyric.fontWeight : undefined,
+        languageWeights: settings.lyric.languageFontWeights,
         chinese: settings.lyric.fontFamilyChinese,
         japanese: settings.lyric.fontFamilyJapanese,
         korean: settings.lyric.fontFamilyKorean,

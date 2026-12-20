@@ -158,6 +158,8 @@ export interface LyricSettings {
   portraitTranslationFontSize: number;
   /** 歌词字重（100~900） */
   fontWeight: number;
+  /** 分语言字重，未指定时跟随主歌词 */
+  languageFontWeights: Partial<Record<"zh-CN" | "ja" | "ko" | "und-Latn", number>>;
   /** 歌词混合模式 */
   lyricBlendMode: LyricBlendMode;
   /** 歌词字体 */
@@ -382,6 +384,8 @@ export interface AppearanceSettings {
   rememberCloseChoice: boolean;
   /** 全局字体 */
   fontFamily: string;
+  /** 全局正文字重，未选择时由界面样式决定 */
+  fontWeight?: number;
   /** 性能监视器悬浮卡片 */
   showPerformanceMonitor: boolean;
 }

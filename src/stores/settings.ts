@@ -139,6 +139,7 @@ export const useSettingsStore = defineStore(
       closeAction: "hide",
       rememberCloseChoice: false,
       fontFamily: "",
+      fontWeight: undefined,
       showPerformanceMonitor: false,
     });
 
@@ -220,6 +221,7 @@ export const useSettingsStore = defineStore(
       portraitFontSize: 32,
       portraitTranslationFontSize: 18,
       fontWeight: 700,
+      languageFontWeights: {},
       lyricBlendMode: "normal",
       fontFamily: "",
       fontFamilyLatin: "",

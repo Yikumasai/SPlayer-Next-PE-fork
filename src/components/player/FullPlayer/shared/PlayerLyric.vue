@@ -165,6 +165,10 @@ const effectiveFontWeight = computed(() => settings.lyric.fontWeight);
         '--lyric-font-ja': lyricFontOverride(settings.lyric.fontFamilyJapanese),
         '--lyric-font-ko': lyricFontOverride(settings.lyric.fontFamilyKorean),
         '--lyric-font-latin': lyricFontOverride(settings.lyric.fontFamilyLatin),
+        '--lyric-weight-zh': settings.lyric.languageFontWeights['zh-CN'],
+        '--lyric-weight-ja': settings.lyric.languageFontWeights.ja,
+        '--lyric-weight-ko': settings.lyric.languageFontWeights.ko,
+        '--lyric-weight-latin': settings.lyric.languageFontWeights['und-Latn'],
         mixBlendMode:
           settings.lyric.lyricBlendMode === 'apple-music'
             ? 'normal'
@@ -203,6 +207,23 @@ const effectiveFontWeight = computed(() => settings.lyric.fontWeight);
     hsla(0, 0%, 100%, 0.6) 85%,
     hsla(0, 0%, 100%, 0)
   );
+}
+
+/* 两种歌词引擎都在主行上标注语言，逐字节点继承主行字重 */
+.lyric-area :deep([lang|="zh"]) {
+  font-weight: var(--lyric-weight-zh, inherit);
+}
+
+.lyric-area :deep([lang|="ja"]) {
+  font-weight: var(--lyric-weight-ja, inherit);
+}
+
+.lyric-area :deep([lang|="ko"]) {
+  font-weight: var(--lyric-weight-ko, inherit);
+}
+
+.lyric-area :deep([lang="und-Latn"]) {
+  font-weight: var(--lyric-weight-latin, inherit);
 }
 
 .lyric-area[data-lyric-blend="apple-music"] {

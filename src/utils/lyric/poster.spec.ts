@@ -41,6 +41,35 @@ afterEach(() => {
 });
 
 describe("歌词海报字体", () => {
+  it("加载、测量和绘制时沿用全局、歌词及分语言字重", async () => {
+    const { load, measured, drawn } = setupCanvas();
+    await createLyricPoster({
+      track,
+      fonts: {
+        global: "Global",
+        globalWeight: 500,
+        lyric: "Lyrics",
+        lyricWeight: 400,
+        chinese: "Chinese",
+        languageWeights: { "zh-CN": 700 },
+      },
+      lines: [{ text: "你好", language: "zh-CN", translation: "Hello", romaji: "ni hao" }],
+    });
+    const title = drawn.find((entry) => entry.text === "歌名")?.font;
+    expect(title?.startsWith("500 28px Global")).toBe(true);
+    expect(load).toHaveBeenCalledWith(title, "歌名");
+    for (const [text, start] of [
+      ["你好", "700 34px Chinese"],
+      ["Hello", "400 24px Lyrics"],
+      ["ni hao", "italic 400 22px Lyrics"],
+    ]) {
+      const font = drawn.find((entry) => entry.text === text)?.font;
+      expect(font?.startsWith(start)).toBe(true);
+      expect(load).toHaveBeenCalledWith(font, text);
+      expect(measured.some((entry) => entry.text === text && entry.font === font)).toBe(true);
+    }
+  });
+
   it("沿用分语言、歌词和全局字体，并在测量与绘制时保持一致", async () => {
     const { measured, drawn } = setupCanvas();
     await createLyricPoster({

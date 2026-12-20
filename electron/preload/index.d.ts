@@ -41,6 +41,7 @@ import { AiModelApi } from "@shared/types/ai";
 import { PlaylistApi } from "@shared/types/playlist";
 import { OpenccApi } from "@shared/types/opencc";
 import type { AutoMixApi } from "@shared/types/automix";
+import type { SystemFontFamily } from "@shared/types/systemFonts";
 import type { BundledFontUrls } from "@shared/types/bundledFonts";
 
 declare global {
@@ -69,7 +70,7 @@ declare global {
         onOpenSettings: (
           callback: (payload: { category?: string; highlight?: string }) => void,
         ) => () => void;
-        listFonts: () => Promise<string[]>;
+        listFonts: () => Promise<SystemFontFamily[]>;
         fetchRemoteBytes: (url: string) => Promise<IpcResponse<Buffer | null>>;
         saveFile: (
           data: ArrayBuffer,

@@ -51,6 +51,9 @@ watchEffect(() => {
   const root = document.documentElement.style;
   if (v) root.setProperty("--user-font", `${v}, var(--app-font)`);
   else root.removeProperty("--user-font");
+  const weight = settings.appearance.fontWeight;
+  if (weight) root.setProperty("--user-font-weight", String(weight));
+  else root.removeProperty("--user-font-weight");
 });
 </script>
 

@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { StyleValue } from "vue";
+import {
+  bundledFontChoices,
+  createFontChoices,
+  selectedFontValues,
+  updateFontSelection,
+} from "./fontChoices";
 import { useSettingsStore } from "@/stores/settings";
 import { useSystemFonts } from "@/composables/useSystemFonts";
 import { bundledFamilies } from "@/utils/lyric/bundledFont";
@@ -46,8 +51,10 @@ interface FontTarget {
 interface FontOption {
   value: string;
   label: string;
-  style?: StyleValue;
 }
+
+const draftWeights = reactive<Partial<Record<FontDraftKey, number>>>({});
+const lyricWindows = ["desktopLyric", "dynamicIsland", "taskbarLyric"] as const;
 
 const open = ref(false);
 const mode = ref<FontMode>("select");
@@ -125,51 +132,56 @@ const modeOptions = computed<FontOption[]>(() => [
   { value: "custom", label: t("settings.fontConfig.modeCustom") },
 ]);
 
-/** 系统字体下拉项 */
-const fontOptions = computed<FontOption[]>(() =>
-  fonts.value.map((font) => ({ value: font, label: font, style: { fontFamily: `"${font}"` } })),
+/** 外部窗口中的原生任务栏仅读取系统字体 */
+const systemFonts = computed(() =>
+  createFontChoices(fonts.value, t("settings.fontConfig.autoWeight")),
 );
-
-/** 内置字体限于使用浏览器字体的区域，原生任务栏只使用系统字体 */
-const appFontOptions = computed<FontOption[]>(() => {
-  const options: FontOption[] = [];
-  for (const key of Object.keys(bundledFamilies) as BundledFontKey[]) {
-    const family = bundledFamilies[key];
-    if (!family) continue;
-    options.push({
-      value: family,
-      label: bundledLabels.value[key],
-      style: { fontFamily: `"${family}"` },
-    });
-  }
-  return options.concat(fontOptions.value);
+const appFonts = computed(() => {
+  const bundled = createFontChoices(
+    bundledFontChoices(bundledLabels.value),
+    t("settings.fontConfig.autoWeight"),
+  );
+  return {
+    options: [...bundled.options, ...systemFonts.value.options],
+    choices: new Map([...bundled.choices, ...systemFonts.value.choices]),
+  };
 });
 
-/** 字符串 → 数组 */
-const parseFontChain = (value: string): string[] => {
-  if (!value) return [];
-  return value
-    .split(",")
-    .map((f) => f.trim().replace(/^["']|["']$/g, ""))
-    .filter(Boolean);
-};
+/**
+ * 根据目标区域获取可选的字体与字重
+ * @param key - 字体配置项
+ * @returns 当前选择器的选项和索引
+ */
+const choicesFor = (key: FontDraftKey) =>
+  key === "taskbarLyric" ? systemFonts.value : appFonts.value;
 
-/** 数组 → 字符串 */
-const stringifyFontChain = (chain: string[]): string => {
-  return chain.map((f) => (/[\s,]/.test(f) ? `"${f}"` : f)).join(", ");
-};
+/**
+ * 读取选中的字体及字重标签
+ * @param key - 字体配置项
+ * @returns 保持字体栈顺序的选中值
+ */
+const selectedFonts = (key: FontDraftKey) =>
+  selectedFontValues(draft[key], draftWeights[key], choicesFor(key).choices);
 
-/** 同步字体配置 */
+/** 打开弹窗时读取最新字体和已保存的字重，取消时不写入设置 */
 const syncDraft = (): void => {
+  const weights = settings.lyric.languageFontWeights;
+  draftWeights.global = settings.appearance.fontWeight;
+  draftWeights.lyric = settings.lyric.fontWeight;
+  draftWeights.lyricChinese = weights["zh-CN"];
+  draftWeights.lyricJapanese = weights.ja;
+  draftWeights.lyricKorean = weights.ko;
+  draftWeights.lyricLatin = weights["und-Latn"];
+  for (const key of lyricWindows) {
+    draft[key] = settings.system[key].fontFamily;
+    draftWeights[key] = settings.system[key].fontWeight;
+  }
   draft.global = settings.appearance.fontFamily;
   draft.lyric = settings.lyric.fontFamily;
   draft.lyricChinese = settings.lyric.fontFamilyChinese;
   draft.lyricJapanese = settings.lyric.fontFamilyJapanese;
   draft.lyricKorean = settings.lyric.fontFamilyKorean;
   draft.lyricLatin = settings.lyric.fontFamilyLatin;
-  draft.desktopLyric = settings.system.desktopLyric.fontFamily;
-  draft.dynamicIsland = settings.system.dynamicIsland.fontFamily;
-  draft.taskbarLyric = settings.system.taskbarLyric.fontFamily;
 };
 
 /** 打开字体配置 */
@@ -179,23 +191,43 @@ watch(open, (value) => {
   ensureLoaded();
 });
 
-/** 选择字体 */
+/**
+ * 更新当前行的字体栈和选中字重
+ * @param key - 字体配置项
+ * @param value - 组合框选中的选项
+ */
 const handleChainChange = (
   key: FontDraftKey,
   value: string | number | (string | number)[],
 ): void => {
   const chain = Array.isArray(value) ? value : [value];
-  draft[key] = stringifyFontChain(chain.map(String));
+  const selection = updateFontSelection(
+    selectedFonts(key),
+    chain.map(String),
+    draftWeights[key],
+    choicesFor(key).choices,
+  );
+  draft[key] = selection.chain;
+  draftWeights[key] = selection.weight;
 };
 
-/** 手动输入字体 */
+/**
+ * 保存手动输入的字体栈
+ * @param key - 字体配置项
+ * @param value - 手动输入的字体名称
+ */
 const handleManualInput = (key: FontDraftKey, value: string): void => {
   draft[key] = value.trim();
+  if (!draft[key]) draftWeights[key] = undefined;
 };
 
-/** 重置字段 */
+/**
+ * 清空字体选择及附带的字重
+ * @param key - 需要重置的配置项
+ */
 const handleResetField = (key: FontDraftKey): void => {
   draft[key] = "";
+  draftWeights[key] = undefined;
 };
 
 /** 更新设置方式 */
@@ -203,19 +235,36 @@ const updateMode = (value: string | number | boolean): void => {
   mode.value = value === "custom" ? "custom" : "select";
 };
 
-/** 保存字体配置 */
+/**
+ * 保存字重和字体栈，主歌词和外部窗口复用各自原有的字重设置
+ * @returns 外部窗口设置保存完成的任务
+ */
 const handleSave = async (): Promise<void> => {
   settings.appearance.fontFamily = draft.global;
+  settings.appearance.fontWeight = draftWeights.global;
+  if (draftWeights.lyric !== undefined) settings.lyric.fontWeight = draftWeights.lyric;
+  settings.lyric.languageFontWeights = {
+    "zh-CN": draftWeights.lyricChinese,
+    ja: draftWeights.lyricJapanese,
+    ko: draftWeights.lyricKorean,
+    "und-Latn": draftWeights.lyricLatin,
+  };
   settings.lyric.fontFamily = draft.lyric;
   settings.lyric.fontFamilyChinese = draft.lyricChinese;
   settings.lyric.fontFamilyJapanese = draft.lyricJapanese;
   settings.lyric.fontFamilyKorean = draft.lyricKorean;
   settings.lyric.fontFamilyLatin = draft.lyricLatin;
-  await Promise.all([
-    settings.setSystem("desktopLyric.fontFamily", draft.desktopLyric),
-    settings.setSystem("dynamicIsland.fontFamily", draft.dynamicIsland),
-    settings.setSystem("taskbarLyric.fontFamily", draft.taskbarLyric),
-  ]);
+  const writes: Promise<void>[] = [];
+  for (const key of lyricWindows) {
+    if (draft[key] !== settings.system[key].fontFamily) {
+      writes.push(settings.setSystem(`${key}.fontFamily`, draft[key]));
+    }
+    const weight = draftWeights[key];
+    if (weight !== undefined && weight !== settings.system[key].fontWeight) {
+      writes.push(settings.setSystem(`${key}.fontWeight`, weight));
+    }
+  }
+  await Promise.all(writes);
   open.value = false;
 };
 </script>
@@ -272,8 +321,8 @@ const handleSave = async (): Promise<void> => {
           <SCombobox
             v-if="mode === 'select'"
             class="w-full"
-            :model-value="parseFontChain(draft[target.key])"
-            :options="target.key === 'taskbarLyric' ? fontOptions : appFontOptions"
+            :model-value="selectedFonts(target.key)"
+            :options="choicesFor(target.key).options"
             :disabled="loadingFonts"
             :placeholder="loadingFonts ? t('settings.fontConfig.loading') : target.defaultLabel"
             multiple

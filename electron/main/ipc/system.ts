@@ -4,7 +4,8 @@ import { stat, writeFile } from "node:fs/promises";
 import { join, basename, extname } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Track } from "@shared/types/player";
-import { getFonts } from "font-list";
+import type { SystemFontFamily } from "@shared/types/systemFonts";
+import { listSystemFonts } from "@main/utils/systemFonts";
 import type { LocaleCode } from "@shared/types/settings";
 import { setLocale } from "@main/utils/i18n";
 import { systemLog } from "@main/utils/logger";
@@ -98,10 +99,10 @@ export const registerSystemIpc = (): void => {
   });
 
   // 获取系统已安装字体
-  let fontsCache: Promise<string[]> | null = null;
-  ipcMain.handle("system:listFonts", (): Promise<string[]> => {
+  let fontsCache: Promise<SystemFontFamily[]> | null = null;
+  ipcMain.handle("system:listFonts", (): Promise<SystemFontFamily[]> => {
     if (!fontsCache) {
-      fontsCache = getFonts({ disableQuoting: true }).catch((err) => {
+      fontsCache = listSystemFonts().catch((err) => {
         systemLog.error("[system] listFonts failed", err);
         fontsCache = null;
         return [];

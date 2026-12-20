@@ -7,6 +7,10 @@ export type SComboboxValue = string | number;
 export interface SComboboxOption {
   value: SComboboxValue;
   label: string;
+  /** 子项在展开列表中的短名称，选中后始终显示完整标签 */
+  shortLabel?: string;
+  /** 仅支持一级展开，父项只切换展开状态 */
+  children?: SComboboxOption[];
   disabled?: boolean;
   style?: StyleValue;
 }
@@ -61,10 +65,18 @@ const selectedValues = computed<SComboboxValue[]>(() => {
   return Array.isArray(props.modelValue) ? props.modelValue : [props.modelValue];
 });
 
-/** O(1) 查找：避免 selectedOptions 每次 O(N*M) */
-const optionMap = computed(
-  () => new Map<SComboboxValue, SComboboxOption>(props.options.map((o) => [o.value, o])),
-);
+/** 已选标签独立于搜索结果和展开状态 */
+const optionMap = computed(() => {
+  const map = new Map<SComboboxValue, SComboboxOption>();
+  for (const option of props.options) {
+    if (option.children?.length) {
+      for (const child of option.children) map.set(child.value, child);
+    } else {
+      map.set(option.value, option);
+    }
+  }
+  return map;
+});
 
 const selectedOptions = computed(() =>
   selectedValues.value
@@ -107,16 +119,54 @@ const showClear = computed(
   () => props.clearable && !props.disabled && selectedValues.value.length > 0,
 );
 
-/** 虚拟模式下需要自己过滤选项 */
-const searchTerm = ref("");
+interface OptionRow extends SComboboxOption {
+  expanded?: boolean;
+  child?: boolean;
+}
 
-const virtualOptions = computed(() => {
-  if (!searchTerm.value.trim()) return props.options;
-  const q = searchTerm.value.trim().toLowerCase();
-  return props.options.filter((o) => o.label.toLowerCase().includes(q));
+const searchTerm = ref("");
+const grouped = computed(() => props.options.some((option) => option.children?.length));
+const expansion = reactive(new Map<SComboboxValue, boolean>());
+watch([searchTerm, () => props.options], () => expansion.clear());
+
+/** 展开后的每一项仍占一行，虚拟滚动与键盘导航使用相同的索引 */
+const rows = computed<OptionRow[]>(() => {
+  const query = searchTerm.value.trim().toLowerCase();
+  if (!grouped.value) {
+    if (!props.virtual || !query) return props.options;
+    return props.options.filter((option) => option.label.toLowerCase().includes(query));
+  }
+  const result: OptionRow[] = [];
+  for (const option of props.options) {
+    const match = option.label.toLowerCase().includes(query);
+    if (!option.children?.length) {
+      if (match) result.push(option);
+      continue;
+    }
+    const children = match
+      ? option.children
+      : option.children.filter((child) => child.label.toLowerCase().includes(query));
+    if (!children.length) continue;
+    // 搜索只匹配到子项时，自动显示它所属的分组
+    const expanded = expansion.get(option.value) ?? !match;
+    result.push({ ...option, expanded });
+    if (expanded) {
+      for (const child of children) result.push({ ...child, child: true });
+    }
+  }
+  return result;
 });
 
-const virtualEmpty = computed(() => props.virtual && virtualOptions.value.length === 0);
+/**
+ * 鼠标和键盘选中父项时仅切换展开状态，保持弹层打开
+ * @param event - Reka 的可取消选择事件
+ * @param row - 当前列表行
+ */
+const handleSelect = (event: Event, row: OptionRow): void => {
+  if (row.expanded === undefined) return;
+  event.preventDefault();
+  if (!props.disabled && !row.disabled) expansion.set(row.value, !row.expanded);
+};
 
 /** 选中后把搜索输入清空 */
 const emptyDisplayValue = (): string => "";
@@ -138,6 +188,7 @@ const compareByValue = (a: unknown, b: unknown): boolean => {
     :multiple="multiple"
     :disabled="disabled"
     :by="compareByValue"
+    :ignore-filter="grouped"
     @update:model-value="handleModelUpdate"
     @update:open="onOpenChange"
   >
@@ -219,16 +270,25 @@ const compareByValue = (a: unknown, b: unknown): boolean => {
           </ComboboxEmpty>
           <ComboboxViewport class="p-1 max-h-60 overflow-y-auto">
             <ComboboxItem
-              v-for="opt in options"
+              v-for="opt in rows"
               :key="String(opt.value)"
               :value="opt.value"
               :disabled="opt.disabled"
               :title="opt.label"
               :style="opt.style"
+              :aria-expanded="opt.expanded"
               class="relative flex items-center h-8.5 px-3 pr-8 text-sm rounded-md cursor-pointer transition-[background-color,color] duration-200 data-[highlighted]:bg-on-surface/8 data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed"
               :class="selectedValues.includes(opt.value) ? 'text-primary' : 'text-on-surface'"
+              @select="handleSelect($event, opt)"
             >
-              <span class="truncate">{{ opt.label }}</span>
+              <span class="truncate" :class="{ 'pl-5': opt.child }">
+                {{ opt.shortLabel ?? opt.label }}
+              </span>
+              <IconLucideChevronDown
+                v-if="opt.expanded !== undefined"
+                class="absolute right-2 size-3.5 transition-transform"
+                :class="{ 'rotate-180': opt.expanded }"
+              />
               <ComboboxItemIndicator class="absolute right-2">
                 <IconLucideCheck class="size-3.5 text-primary" />
               </ComboboxItemIndicator>
@@ -238,12 +298,12 @@ const compareByValue = (a: unknown, b: unknown): boolean => {
 
         <!-- 虚拟 -->
         <template v-else>
-          <div v-if="virtualEmpty" class="px-3 py-4 text-sm text-center text-on-surface-variant/60">
+          <div v-if="!rows.length" class="px-3 py-4 text-sm text-center text-on-surface-variant/60">
             {{ emptyText || t("common.noData") }}
           </div>
           <ComboboxViewport v-else class="p-1 max-h-60 overflow-y-auto">
             <ComboboxVirtualizer
-              :options="virtualOptions"
+              :options="rows"
               :estimate-size="34"
               :text-content="virtualTextContent"
             >
@@ -253,12 +313,21 @@ const compareByValue = (a: unknown, b: unknown): boolean => {
                   :disabled="option.disabled"
                   :title="option.label"
                   :style="option.style"
+                  :aria-expanded="option.expanded"
                   class="relative flex items-center w-full h-8.5 px-3 pr-8 text-sm rounded-md cursor-pointer transition-[background-color,color] duration-200 data-[highlighted]:bg-on-surface/8 data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed"
                   :class="
                     selectedValues.includes(option.value) ? 'text-primary' : 'text-on-surface'
                   "
+                  @select="handleSelect($event, option)"
                 >
-                  <span class="truncate">{{ option.label }}</span>
+                  <span class="truncate" :class="{ 'pl-5': option.child }">
+                    {{ option.shortLabel ?? option.label }}
+                  </span>
+                  <IconLucideChevronDown
+                    v-if="option.expanded !== undefined"
+                    class="absolute right-2 size-3.5 transition-transform"
+                    :class="{ 'rotate-180': option.expanded }"
+                  />
                   <ComboboxItemIndicator class="absolute right-2">
                     <IconLucideCheck class="size-3.5 text-primary" />
                   </ComboboxItemIndicator>

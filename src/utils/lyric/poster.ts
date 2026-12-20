@@ -1,5 +1,6 @@
 import { applyLyricLanguages, type LyricLanguage, type LyricLine } from "lyric-kit";
 import type { Track } from "@shared/types/player";
+import type { LyricSettings } from "@/types/settings";
 import { hexToRgb } from "@/utils/color";
 import { globalFontFamily, lyricFontOverride, playerLyricFontFamily } from "./bundledFont";
 
@@ -32,7 +33,10 @@ export interface LyricPosterOptions {
   /** 沿用现有设置的 CSS 字体族列表 */
   fonts?: {
     global?: string;
+    globalWeight?: number;
     lyric?: string;
+    lyricWeight?: number;
+    languageWeights?: LyricSettings["languageFontWeights"];
     chinese?: string;
     japanese?: string;
     korean?: string;
@@ -219,6 +223,8 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
   const { track, lines, fallbackColor, fonts = {} } = options;
   const globalFamily = globalFontFamily(fonts.global);
   const globalFont = globalFamily ? `${globalFamily}, ${FONT_STACK}` : FONT_STACK;
+  const titleFont = `${fonts.globalWeight ?? "bold"} 28px ${globalFont}`;
+  const artistFont = `${fonts.globalWeight ?? "normal"} 22px ${globalFont}`;
   const family = playerLyricFontFamily(fonts.lyric, fonts.global);
   const lyricFont = family ? `${family}, ${globalFont}` : globalFont;
 
@@ -263,7 +269,10 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
         }[resolvedLanguage]
       : undefined;
     const override = lyricFontOverride(selected);
-    return `${style} ${override ? `${override}, ` : ""}${lyricFont}`;
+    const weight =
+      (resolvedLanguage && fonts.languageWeights?.[resolvedLanguage]) ?? fonts.lyricWeight;
+    const textStyle = weight ? style.replace(/(?:bold )?(?=\d+px)/, `${weight} `) : style;
+    return `${textStyle} ${override ? `${override}, ` : ""}${lyricFont}`;
   };
   /**
    * 展开一组歌词的文本规格，主行始终保留，翻译和音译仅在有内容时生效
@@ -356,8 +365,8 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
     backgroundFirst: !!line.backgroundFirst,
   }));
   await Promise.all([
-    document.fonts.load(`bold 28px ${globalFont}`, title),
-    document.fonts.load(`22px ${globalFont}`, artist),
+    document.fonts.load(titleFont, title),
+    document.fonts.load(artistFont, artist),
     document.fonts.load(`600 15px ${globalFont}`, "Made by SPlayer Next"),
     ...groups.flatMap(({ rows, background }) =>
       [...rows, ...background].map((spec) =>
@@ -420,10 +429,10 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
     titleX = PAD_X + THUMB + THUMB_TEXT_GAP;
   }
   ctx.fillStyle = "#ffffff";
-  ctx.font = `bold 28px ${globalFont}`;
+  ctx.font = titleFont;
   ctx.fillText(title, titleX, PAD_TOP + 10);
   ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
-  ctx.font = `22px ${globalFont}`;
+  ctx.font = artistFont;
   ctx.fillText(artist, titleX, PAD_TOP + 44);
 
   // 歌词
