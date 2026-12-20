@@ -1,6 +1,6 @@
 import { type AfterPackContext, Arch } from "electron-builder";
 import { join } from "path";
-import { chmod, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 
 let hasWarnedCleanupOnce = false;
 const printCleanupWarningOnce = () => {
@@ -39,16 +39,82 @@ const afterPack = async (context: AfterPackContext): Promise<void> => {
   ]);
 
   // afterPack 对同架构的所有目标只执行一次，混合打包时必须保留运行时
-  if (context.targets.length === 1 && context.targets[0].name === "pacman") {
-    await convertToSystemElectron(
-      context.appOutDir,
+  if (context.electronPlatformName === "linux") {
+    const executableArgs =
       (context.packager.platformSpecificBuildOptions as { executableArgs?: string[] })
-        .executableArgs ?? [],
-    );
+        .executableArgs ?? [];
+    if (context.targets.length === 1 && context.targets[0].name === "pacman") {
+      await convertToSystemElectron(context.appOutDir, executableArgs);
+    } else {
+      await wrapBundledLinuxLauncher(context.appOutDir, executableArgs);
+    }
   }
 };
 
 const SYSTEM_ELECTRON = "/usr/bin/electron";
+const DEFAULT_LINUX_OZONE_ARG = "--ozone-platform=x11";
+
+/**
+ * 将单个参数转义为 POSIX sh 安全字面量
+ * @param arg - 命令行参数
+ * @returns 单引号转义后的参数片段
+ */
+const shellQuote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
+
+/**
+ * 生成 Linux 启动器脚本：在 Chromium 初始化前默认传入 X11 后端，用户显式指定 --ozone-platform 时不覆盖
+ * @param execCommand - 实际执行的二进制路径片段
+ * @param executableArgs - 来自打包配置的附加参数
+ * @param appEntryArg - 可选的应用入口参数（如 system-wide electron 的 app.asar 路径）
+ * @returns POSIX sh 启动脚本内容
+ */
+const buildLinuxLauncher = (
+  execCommand: string,
+  executableArgs: string[],
+  appEntryArg?: string,
+): string => {
+  const fixedArgs = executableArgs
+    .filter((arg) => arg !== "--ozone-platform" && !arg.startsWith("--ozone-platform="))
+    .map((arg) => ` ${shellQuote(arg)}`)
+    .join("");
+  const entrySuffix = appEntryArg ? ` ${appEntryArg}` : "";
+  return `#!/bin/sh
+set -eu
+app_dir=$(dirname "$(readlink -f "$0")")
+has_ozone=0
+for arg in "$@"; do
+  case "$arg" in
+    --ozone-platform|--ozone-platform=*) has_ozone=1 ;;
+  esac
+done
+if [ "$has_ozone" -eq 1 ]; then
+  exec ${execCommand}${fixedArgs}${entrySuffix} "$@"
+else
+  exec ${execCommand}${fixedArgs} ${shellQuote(DEFAULT_LINUX_OZONE_ARG)}${entrySuffix} "$@"
+fi
+`;
+};
+
+/**
+ * 为自带运行时的 Linux 打包产物包装启动脚本，确保双击或直接运行二进制默认走 X11
+ * @param appOutDir - electron-builder 产出的应用目录
+ * @param executableArgs - electron-builder 配置里的启动参数
+ */
+const wrapBundledLinuxLauncher = async (
+  appOutDir: string,
+  executableArgs: string[],
+): Promise<void> => {
+  const launcherPath = join(appOutDir, "SPlayer-Next");
+  const binaryPath = join(appOutDir, "SPlayer-Next.bin");
+  if (!(await stat(launcherPath)).isFile()) {
+    throw new Error(`[AfterPack] 缺少 Linux 启动二进制: ${launcherPath}`);
+  }
+  await rename(launcherPath, binaryPath);
+  const launcher = buildLinuxLauncher('"$app_dir/SPlayer-Next.bin"', executableArgs);
+  await writeFile(launcherPath, launcher, "utf8");
+  await chmod(launcherPath, 0o755);
+  console.log(`[AfterPack] 已包装 Linux 默认 X11 启动器: ${appOutDir}`);
+};
 
 /**
  * electron 运行时文件清单，打包 system-wide 包时全部剔除，只保留应用自身资源
@@ -88,12 +154,11 @@ const convertToSystemElectron = async (
   if (!(await stat(asar)).isFile()) throw new Error(`[AfterPack] 缺少应用入口: ${asar}`);
 
   // 通过 /usr/bin 下的软链接启动时，也要从真实安装目录加载资源
-  const extraArgs = executableArgs.map((arg) => ` '${arg.replaceAll("'", "'\\''")}'`).join("");
-  const launcher = `#!/bin/sh
-set -eu
-app_dir=$(dirname "$(readlink -f "$0")")
-exec ${SYSTEM_ELECTRON}${extraArgs} "$app_dir/resources/app.asar" "$@"
-`;
+  const launcher = buildLinuxLauncher(
+    SYSTEM_ELECTRON,
+    executableArgs,
+    '"$app_dir/resources/app.asar"',
+  );
   const launcherPath = join(appOutDir, "SPlayer-Next");
   await writeFile(launcherPath, launcher, "utf8");
   await chmod(launcherPath, 0o755);

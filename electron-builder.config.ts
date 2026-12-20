@@ -198,7 +198,7 @@ const config: Configuration = {
   },
   linux: {
     executableName: "SPlayer-Next",
-    executableArgs: ["--class=top.imsyy.splayer_next", "--ozone-platform=x11"],
+    executableArgs: ["--class=top.imsyy.splayer_next"],
     icon: "public/icons/favicon-512x512.png",
     artifactName: LINUX_ARTIFACT_NAME,
     maintainer: "macOS-Terminal",
