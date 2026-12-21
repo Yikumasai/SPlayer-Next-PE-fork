@@ -761,6 +761,8 @@
   },
   "liked": {
     "title": "Liked Songs",
+    "like": "Like",
+    "unlike": "Unlike",
     "tabs": {
       "local": "Local",
       "online": "Online"
@@ -2682,7 +2684,7 @@
       "importToLocal": "Import to Local Playlist"
     },
     "onlinePlaylist": "Online Playlists",
-    "noCreatedPlaylist": "No playlists yet. Create one in QQ Music first.",
+    "noCreatedPlaylist": "No playlists yet. Create one in {platform} first.",
     "playlistNamePlaceholder": "Enter a playlist name",
     "create": "New {type}",
     "name": "{type} Name",

@@ -17,10 +17,12 @@ import type {
   PluginAction,
   PluginDiscoverHomeArgs,
   PluginHomeSection,
+  PluginLibraryAddTracksArgs,
   PluginLibraryPageArgs,
   PluginLibraryPlaylistArgs,
   PluginLibraryPlaylistResult,
   PluginLibraryPlaylistsArgs,
+  PluginLibrarySetLikedArgs,
   PluginPlaylistInfo,
   PluginSearchResult,
   QQPlaylistWrite,
@@ -44,6 +46,19 @@ const likedArgsSchema = z.strictObject({
   ...pageSchema,
 });
 const playlistsArgsSchema = z.strictObject({ pluginId: pluginIdSchema, source: sourceSchema });
+const libraryItemId = z.string().min(1).max(512);
+const writeArgs = {
+  pluginId: pluginIdSchema,
+  source: sourceSchema,
+  userId: z.string().min(1).max(256),
+};
+const setLikedSchema = z.strictObject({ ...writeArgs, songId: libraryItemId, liked: z.boolean() });
+const addTracksSchema = z.strictObject({
+  ...writeArgs,
+  playlistId: libraryItemId,
+  songIds: z.array(libraryItemId).min(1).max(100),
+});
+const writeResultSchema = z.object({ changed: z.boolean() });
 const userId = z.string().regex(/^[1-9]\d*$/);
 const songId = z.number().int().positive();
 const qqWriteSchema = z.union([
@@ -91,6 +106,7 @@ const playlistInfoSchema = z.object({
   description: z.string().max(4096).optional(),
   creator: z.string().max(256).optional(),
   trackCount: z.number().int().nonnegative().optional(),
+  writable: z.boolean().optional(),
 });
 
 /** 单个账号最多展示的歌单数 */
@@ -182,7 +198,11 @@ const accountRuntime = (pluginId: string): PluginRuntime => {
  * @returns 插件运行时
  */
 const libraryRuntime = (pluginId: string, source: string, action: PluginAction): PluginRuntime => {
-  accountRuntime(pluginId);
+  if (accountRuntime(pluginId).account?.source !== source) {
+    throw Object.assign(new Error("Plugin account source mismatch"), {
+      code: PluginErrorCodes.ACTION_UNSUPPORTED,
+    });
+  }
   return sourceRuntime(pluginId, source, action);
 };
 
@@ -292,6 +312,32 @@ export const pluginLibraryLiked = async (
     ACTION_TIMEOUTS.libraryLiked,
   );
   return toTrackPage(pluginId, source, result, page, limit);
+};
+
+/**
+ * 通过账号对应的独立来源设置红心状态
+ * @param args - 插件、来源、当前用户、歌曲与目标状态
+ * @returns 是否实际修改了红心状态
+ */
+export const pluginLibrarySetLiked = async (args: PluginLibrarySetLikedArgs): Promise<boolean> => {
+  const { pluginId, ...params } = setLikedSchema.parse(args);
+  const rt = libraryRuntime(pluginId, params.source, "librarySetLiked");
+  const result = await callAction(rt, "librarySetLiked", params, ACTION_TIMEOUTS.librarySetLiked);
+  return writeResultSchema.parse(result).changed;
+};
+
+/**
+ * 将同一来源的歌曲加入插件账号的歌单
+ * @param args - 插件、来源、当前用户、目标歌单与歌曲列表
+ * @returns 是否实际添加了歌曲
+ */
+export const pluginLibraryAddTracks = async (
+  args: PluginLibraryAddTracksArgs,
+): Promise<boolean> => {
+  const { pluginId, ...params } = addTracksSchema.parse(args);
+  const rt = libraryRuntime(pluginId, params.source, "libraryAddTracks");
+  const result = await callAction(rt, "libraryAddTracks", params, ACTION_TIMEOUTS.libraryAddTracks);
+  return writeResultSchema.parse(result).changed;
 };
 
 /**

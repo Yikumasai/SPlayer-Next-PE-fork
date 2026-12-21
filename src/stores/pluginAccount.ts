@@ -15,6 +15,8 @@ export interface PluginAccountEntry {
   userIdLabel: string;
   supportsLiked: boolean;
   supportsPlaylists: boolean;
+  supportsSetLiked: boolean;
+  supportsAddTracks: boolean;
 }
 
 /** 喜欢列表单页数量与最多页数，限制单个账号常驻内存的曲目量 */
@@ -80,10 +82,8 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
   /** 账号切换或退出后丢弃在途请求的结果 */
   const generations = new Map<string, number>();
   const qqLikedIds = computed(() => new Set((likedTracks.value[QQ_PLUGIN_ID] ?? []).map(qqSongId)));
-  const pendingQQ = new Set<number>();
-  let qqRevision = 0;
-  /** 首次同步失败时仅有单曲操作结果，仍需补拉完整列表 */
-  let qqPartial = false;
+  /** 每个账号独立跟踪在途写入和列表版本，退出时一并清理 */
+  const writes = new Map<string, { pending: Set<string>; revision: number; partial: boolean }>();
 
   /** 已就绪且授权了界面扩展的插件账号 */
   const accounts = computed<PluginAccountEntry[]>(() =>
@@ -104,6 +104,9 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
           supportsLiked: actions.includes("libraryLiked"),
           supportsPlaylists:
             actions.includes("libraryPlaylists") && actions.includes("libraryPlaylist"),
+          supportsSetLiked: actions.includes("libraryLiked") && actions.includes("librarySetLiked"),
+          supportsAddTracks:
+            actions.includes("libraryPlaylists") && actions.includes("libraryAddTracks"),
         },
       ];
     }),
@@ -111,6 +114,50 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
 
   /** 第三方脚本共用通用扫码面板，内置平台保留各自的登录选项 */
   const scriptAccounts = computed(() => accounts.value.filter((item) => !item.builtinPlatform));
+
+  /**
+   * 按插件和独立来源匹配曲库，避免同名音源共用写入权限
+   * @param track - 当前曲目
+   * @returns 对应的脚本账号
+   */
+  const scriptAccount = (track?: Track | null): PluginAccountEntry | undefined => {
+    const plugin = track?.source === "plugin" ? track.plugin : undefined;
+    if (!plugin?.musicInfo.id) return;
+    return scriptAccounts.value.find(
+      (item) => item.pluginId === plugin.pluginId && item.source === plugin.source,
+    );
+  };
+
+  /**
+   * 获取支持加入歌单的插件账号
+   * @param track - 待收藏曲目
+   * @returns 已声明歌单写入能力的账号
+   */
+  const playlistAccount = (track?: Track | null): PluginAccountEntry | undefined => {
+    const account = scriptAccount(track);
+    return account?.supportsAddTracks ? account : undefined;
+  };
+
+  /**
+   * 获取负责曲目红心的账号
+   * @param track - 当前曲目
+   * @returns 已声明喜欢读写能力的插件 ID
+   */
+  const likePluginId = (track?: Track | null): string | undefined => {
+    if (qqSongId(track)) return QQ_PLUGIN_ID;
+    const account = scriptAccount(track);
+    return account?.supportsSetLiked ? account.pluginId : undefined;
+  };
+
+  /** 脚本歌曲的宿主 ID 已包含插件、来源和原始歌曲 ID */
+  const scriptLikedIds = computed(() => {
+    const ids = new Set<string>();
+    for (const account of scriptAccounts.value) {
+      if (!account.supportsSetLiked) continue;
+      for (const track of likedTracks.value[account.pluginId] ?? []) ids.add(track.id);
+    }
+    return ids;
+  });
 
   /** 已登录的插件账号 */
   const loggedInAccounts = computed(() =>
@@ -122,10 +169,7 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
    * @param pluginId - 插件标识
    */
   const clear = (pluginId: string): void => {
-    if (pluginId === QQ_PLUGIN_ID) {
-      pendingQQ.clear();
-      qqPartial = false;
-    }
+    writes.delete(pluginId);
     checkingProfiles.delete(pluginId);
     generations.set(pluginId, (generations.get(pluginId) ?? 0) + 1);
     const { [pluginId]: _profile, ...restProfiles } = profiles.value;
@@ -186,10 +230,10 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
   const ensureLiked = async (pluginId: string, force = false, probe = false): Promise<void> => {
     const account = accounts.value.find((item) => item.pluginId === pluginId);
     if (!account?.supportsLiked || likedLoading.value[pluginId]) return;
-    const partial = pluginId === QQ_PLUGIN_ID && qqPartial;
+    const partial = writes.get(pluginId)?.partial;
     if (!force && !partial && likedTracks.value[pluginId]) return;
     const generation = generations.get(pluginId) ?? 0;
-    const revision = qqRevision;
+    const revision = writes.get(pluginId)?.revision ?? 0;
     const previous = likedTracks.value[pluginId];
     likedLoading.value[pluginId] = true;
     try {
@@ -203,7 +247,7 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
           limit: LIKED_PAGE_SIZE,
         });
         if ((generations.get(pluginId) ?? 0) !== generation) return;
-        if (pluginId === QQ_PLUGIN_ID && revision !== qqRevision) return;
+        if (revision !== (writes.get(pluginId)?.revision ?? 0)) return;
         if (
           probe &&
           !partial &&
@@ -220,7 +264,8 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
         }
         if (!result.hasMore || result.items.length === 0) break;
       }
-      if (pluginId === QQ_PLUGIN_ID) qqPartial = false;
+      const state = writes.get(pluginId);
+      if (state) state.partial = false;
       likedTracks.value = { ...likedTracks.value, [pluginId]: tracks };
     } finally {
       if ((generations.get(pluginId) ?? 0) === generation) delete likedLoading.value[pluginId];
@@ -229,34 +274,66 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
 
   /**
    * 服务端确认后更新红心，防止较早发起的刷新覆盖本次修改
-   * @param track - QQ 音乐曲目
+   * @param track - 内置 QQ 音乐或支持红心写入的脚本曲目
    * @returns 新的红心状态，重复操作或账号变化时返回 null
    */
-  const toggleQQLike = async (track: Track): Promise<boolean | null> => {
-    const songId = qqSongId(track);
-    const userId = profiles.value[QQ_PLUGIN_ID]?.userId;
-    if (!userId || !songId || pendingQQ.has(songId)) return null;
-    const generation = generations.get(QQ_PLUGIN_ID);
-    pendingQQ.add(songId);
+  const toggleLike = async (track: Track): Promise<boolean | null> => {
+    const pluginId = likePluginId(track);
+    if (!pluginId) return null;
+    const userId = profiles.value[pluginId]?.userId;
+    if (!userId) return null;
+    const qqId = qqSongId(track);
+    const key = qqId ? String(qqId) : track.id;
+    const state = writes.get(pluginId) ?? {
+      pending: new Set<string>(),
+      revision: 0,
+      partial: false,
+    };
+    if (state.pending.has(key)) return null;
+    writes.set(pluginId, state);
+    state.pending.add(key);
     try {
-      const liked = !qqLikedIds.value.has(songId);
-      const mid = track.source === "plugin" ? track.plugin?.musicInfo.id : track.id;
-      const songMid = mid && mid !== String(songId) ? mid : undefined;
-      const changed = await window.api.plugins.writeQQPlaylist({ userId, songId, songMid, liked });
-      if (generation !== generations.get(QQ_PLUGIN_ID)) return null;
-      qqRevision++;
-      const previous = likedTracks.value[QQ_PLUGIN_ID];
-      if (!previous) qqPartial = true;
-      const rest = (previous ?? []).filter((item) => qqSongId(item) !== songId);
+      let changed: boolean;
+      let liked: boolean;
+      if (qqId) {
+        liked = !qqLikedIds.value.has(qqId);
+        const mid = track.source === "plugin" ? track.plugin?.musicInfo.id : track.id;
+        const songMid = mid && mid !== key ? mid : undefined;
+        changed = await window.api.plugins.writeQQPlaylist({
+          userId,
+          songId: qqId,
+          songMid,
+          liked,
+        });
+      } else {
+        if (!track.plugin) return null;
+        if (!likedTracks.value[pluginId]) await ensureLiked(pluginId);
+        if (writes.get(pluginId) !== state || !likedTracks.value[pluginId]) return null;
+        liked = !scriptLikedIds.value.has(track.id);
+        changed = await window.api.plugins.librarySetLiked({
+          pluginId,
+          source: track.plugin.source,
+          userId,
+          songId: track.plugin.musicInfo.id,
+          liked,
+        });
+      }
+      if (writes.get(pluginId) !== state) return null;
+      state.revision++;
+      const previous = likedTracks.value[pluginId];
+      if (!previous) state.partial = true;
+      const rest = (previous ?? []).filter((item) =>
+        qqId ? qqSongId(item) !== qqId : item.id !== track.id,
+      );
       likedTracks.value = {
         ...likedTracks.value,
-        [QQ_PLUGIN_ID]: liked
+        [pluginId]: liked
           ? [toRaw(track), ...rest].slice(0, LIKED_PAGE_SIZE * LIKED_MAX_PAGES)
           : rest,
       };
       return changed ? liked : null;
     } finally {
-      if (generation === generations.get(QQ_PLUGIN_ID)) pendingQQ.delete(songId);
+      state.pending.delete(key);
     }
   };
 
@@ -267,7 +344,7 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
    */
   const ensurePlaylists = async (pluginId: string, force = false): Promise<void> => {
     const account = accounts.value.find((item) => item.pluginId === pluginId);
-    if (!account?.supportsPlaylists) return;
+    if (!account?.supportsPlaylists && !account?.supportsAddTracks) return;
     if (!force && playlists.value[pluginId]) return;
     const generation = generations.get(pluginId) ?? 0;
     const list = await window.api.plugins.libraryPlaylists({ pluginId, source: account.source });
@@ -304,7 +381,10 @@ export const usePluginAccountStore = defineStore("pluginAccount", () => {
     likedTracks,
     likedLoading,
     qqLikedIds,
-    toggleQQLike,
+    scriptLikedIds,
+    likePluginId,
+    playlistAccount,
+    toggleLike,
     playlists,
     refreshProfile,
     logout,

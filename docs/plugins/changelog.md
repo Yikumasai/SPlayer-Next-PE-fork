@@ -2,7 +2,7 @@
 
 ## 选择级别 {#choosing}
 
-当前宿主 API 级别为 **6**。`@apiLevel` 声明插件所需的最低级别，`splayer.apiLevel` 返回运行中的宿主级别。高级别包含之前的能力；插件声明值高于宿主时，以 `PLUGIN_API_LEVEL_MISMATCH` 拒绝加载。
+当前宿主 API 级别为 **7**。`@apiLevel` 声明插件所需的最低级别，`splayer.apiLevel` 返回运行中的宿主级别。高级别包含之前的能力；插件声明值高于宿主时，以 `PLUGIN_API_LEVEL_MISMATCH` 拒绝加载。
 
 `@version` 和 `@changelog` 属于插件自身的版本信息，见[插件更新](/plugins/update)。
 
@@ -16,3 +16,4 @@
 | 4    | `music.searchOnline`、`music.searchLibrary`；`player.playTrack`、`addToQueue`、`stop`、`setPlayMode`、`getStatus`、`getNowPlaying`；`api.call`、`notify`；`library` 与 `api` 权限、用户管理权限                                                           |
 | 5    | `player.getQueue`；`player.getStatus` 返回 `currentIndex`；独立来源的搜索、播放和队列恢复；搜索候选支持 `cover`，结果支持 `total` / `hasMore`；`Track` 保存插件来源信息，歌词与封面直接向所属插件获取                                                     |
 | 6    | `register({ account })` 声明平台账号；`accountQr`、`accountQrCheck`、`accountProfile`、`accountLogout` 处理器；独立来源的 `libraryLiked`、`libraryPlaylists`、`libraryPlaylist` 动作，账号内容显示在喜欢与收藏页；`discoverHome` 动作提供可切换的平台首页 |
+| 7    | 独立来源通过 [`librarySetLiked`、`libraryAddTracks`](/plugins/source#library-write) 设置喜欢状态、添加歌曲到可写歌单                                                                                                                                      |

@@ -47,6 +47,10 @@ const { snapToNearestLyric } = useProgressLyric();
 
 /** 加载中的歌曲使用队列当前项兜底 */
 const displayTrack = computed(() => media.track ?? status.currentTrack);
+const isLiked = computed(() => fav.isLiked(displayTrack.value));
+const showHeart = computed(
+  () => displayTrack.value?.source === "plugin" || fav.canAddToPlaylist(displayTrack.value),
+);
 const hasTrack = computed(() => Boolean(displayTrack.value));
 
 /** 曲名与歌手跑马灯的统一启动时间戳，切歌后等字体与布局稳定再同时开始 */
@@ -191,30 +195,32 @@ const {
         </SMarquee>
       </div>
       <SButton
-        v-if="displayTrack?.source !== 'plugin' || fav.qqSongId(displayTrack)"
+        v-if="fav.canShowLike(displayTrack)"
         type="cover"
         variant="text"
         size="auto"
         class="p-1.5 rounded-full text-cover/90 hover:bg-white/10 transition-transform duration-150 active:scale-90"
         :disabled="!hasTrack || !fav.isSupported(displayTrack)"
+        :title="t(isLiked ? 'liked.unlike' : 'liked.like')"
+        :aria-pressed="isLiked"
         @click="fav.toggle(displayTrack)"
       >
         <SIconSwap
-          :active="fav.isLiked(displayTrack)"
+          :active="isLiked"
           :class="props.portrait ? 'size-[clamp(23px,5.8vw,30px)]' : 'size-[22px]'"
         >
           <template #on>
-            <IconMaterialSymbolsFavoriteRounded v-if="fav.qqSongId(displayTrack)" />
+            <IconMaterialSymbolsFavoriteRounded v-if="showHeart" />
             <IconSpAmStarFilled v-else class="text-cover" />
           </template>
           <template #off>
-            <IconMaterialSymbolsFavoriteOutlineRounded v-if="fav.qqSongId(displayTrack)" />
+            <IconMaterialSymbolsFavoriteOutlineRounded v-if="showHeart" />
             <IconSpAmStar v-else />
           </template>
         </SIconSwap>
       </SButton>
       <SButton
-        v-if="displayTrack && fav.qqSongId(displayTrack)"
+        v-if="displayTrack && fav.canAddToPlaylist(displayTrack)"
         type="cover"
         variant="text"
         size="auto"

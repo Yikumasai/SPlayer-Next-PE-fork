@@ -31,6 +31,8 @@ export type PluginAction =
   | "accountProfile"
   | "accountLogout"
   | "libraryLiked"
+  | "librarySetLiked"
+  | "libraryAddTracks"
   | "libraryPlaylists"
   | "libraryPlaylist"
   | "discoverHome";
@@ -438,6 +440,29 @@ export interface LibraryPageReq {
   limit: number;
 }
 
+/** librarySetLiked：设置当前账号对单曲的喜欢状态 */
+export interface LibrarySetLikedReq {
+  source: string;
+  userId: string;
+  /** 搜索候选的原始 id */
+  songId: string;
+  liked: boolean;
+}
+
+/** libraryAddTracks：将同一来源的歌曲加入当前账号的可写歌单 */
+export interface LibraryAddTracksReq {
+  source: string;
+  userId: string;
+  playlistId: string;
+  /** 搜索候选的原始 id，每次 1–100 首 */
+  songIds: string[];
+}
+
+/** 曲库写入结果，已满足目标状态时为 false，失败时抛出异常 */
+export interface LibraryWriteRes {
+  changed: boolean;
+}
+
 /** 账号曲库中的歌单 */
 export interface PluginPlaylistInfo {
   /** 该源内的歌单 id */
@@ -447,6 +472,8 @@ export interface PluginPlaylistInfo {
   description?: string;
   creator?: string;
   trackCount?: number;
+  /** 仅明确可写的歌单可作为添加歌曲的目标 */
+  writable?: boolean;
 }
 
 /** libraryPlaylists：账号创建与收藏的歌单 */
@@ -496,6 +523,8 @@ export interface ActionIO {
   accountProfile: { req: Record<string, never>; res: PluginAccountProfile | null };
   accountLogout: { req: Record<string, never>; res: void };
   libraryLiked: { req: LibraryPageReq; res: MusicSearchRes };
+  librarySetLiked: { req: LibrarySetLikedReq; res: LibraryWriteRes };
+  libraryAddTracks: { req: LibraryAddTracksReq; res: LibraryWriteRes };
   libraryPlaylists: { req: LibraryPlaylistsReq; res: LibraryPlaylistsRes };
   libraryPlaylist: { req: LibraryPlaylistReq; res: LibraryPlaylistRes };
   discoverHome: { req: DiscoverHomeReq; res: DiscoverHomeRes };
@@ -742,6 +771,14 @@ export interface PluginLibraryPageArgs extends LibraryPageReq {
   pluginId: string;
 }
 
+export interface PluginLibrarySetLikedArgs extends LibrarySetLikedReq {
+  pluginId: string;
+}
+
+export interface PluginLibraryAddTracksArgs extends LibraryAddTracksReq {
+  pluginId: string;
+}
+
 export interface PluginLibraryPlaylistsArgs {
   pluginId: string;
   source: string;
@@ -843,6 +880,10 @@ export interface PluginsApi {
   accountLogout: (pluginId: string) => Promise<void>;
   /** 分页读取插件账号喜欢的歌曲 */
   libraryLiked: (args: PluginLibraryPageArgs) => Promise<PluginSearchResult>;
+  /** 设置插件账号对单曲的喜欢状态 */
+  librarySetLiked: (args: PluginLibrarySetLikedArgs) => Promise<boolean>;
+  /** 将歌曲加入插件账号的可写歌单 */
+  libraryAddTracks: (args: PluginLibraryAddTracksArgs) => Promise<boolean>;
   /** 仅内置 QQ 音乐可写入当前账号的红心或自建歌单 */
   writeQQPlaylist: (args: QQPlaylistWrite) => Promise<boolean>;
   /** 读取插件账号的歌单 */

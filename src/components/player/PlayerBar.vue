@@ -16,6 +16,7 @@ const status = useStatusStore();
 const settings = useSettingsStore();
 const media = useMediaStore();
 const fav = useFavorite();
+const isLiked = computed(() => fav.isLiked(media.track));
 const { position, duration } = storeToRefs(status);
 const { formatTooltip, snapToNearestLyric } = useProgressLyric();
 
@@ -79,6 +80,24 @@ const {
       </div>
     </div>
     <div class="flex items-center gap-1 shrink-0" @click.stop>
+      <SButton
+        v-if="media.track.source === 'plugin' && fav.canShowLike(media.track)"
+        variant="text"
+        circle
+        :size="38"
+        :icon-size="22"
+        :disabled="!fav.isSupported(media.track)"
+        :title="$t(isLiked ? 'liked.unlike' : 'liked.like')"
+        :aria-pressed="isLiked"
+        @click="fav.toggle(media.track)"
+      >
+        <template #icon>
+          <SIconSwap :active="isLiked">
+            <template #on><IconMaterialSymbolsFavoriteRounded /></template>
+            <template #off><IconMaterialSymbolsFavoriteOutlineRounded /></template>
+          </SIconSwap>
+        </template>
+      </SButton>
       <SButton variant="text" circle :size="38" :icon-size="22" @click="player.togglePlay()">
         <template #icon>
           <IconMaterialSymbolsPauseRounded v-if="status.isPlaying" />
@@ -109,7 +128,7 @@ const {
           <template #title-trailing>
             <div class="flex items-center shrink-0">
               <SButton
-                v-if="media.track?.source !== 'plugin' || fav.qqSongId(media.track)"
+                v-if="fav.canShowLike(media.track)"
                 class="-my-1"
                 type="primary"
                 variant="text"
@@ -117,17 +136,19 @@ const {
                 :size="24"
                 :icon-size="16"
                 :disabled="!fav.isSupported(media.track)"
+                :title="$t(isLiked ? 'liked.unlike' : 'liked.like')"
+                :aria-pressed="isLiked"
                 @click="fav.toggle(media.track)"
               >
                 <template #icon>
-                  <SIconSwap :active="fav.isLiked(media.track)">
+                  <SIconSwap :active="isLiked">
                     <template #on><IconMaterialSymbolsFavoriteRounded /></template>
                     <template #off><IconMaterialSymbolsFavoriteOutlineRounded /></template>
                   </SIconSwap>
                 </template>
               </SButton>
               <SButton
-                v-if="media.track && fav.qqSongId(media.track)"
+                v-if="media.track && fav.canAddToPlaylist(media.track)"
                 class="-my-1"
                 type="primary"
                 variant="text"
@@ -213,7 +234,7 @@ const {
         <template #title-trailing>
           <div class="flex items-center shrink-0">
             <SButton
-              v-if="media.track?.source !== 'plugin' || fav.qqSongId(media.track)"
+              v-if="fav.canShowLike(media.track)"
               class="-my-1"
               type="primary"
               variant="text"
@@ -221,17 +242,19 @@ const {
               :size="28"
               :icon-size="18"
               :disabled="!fav.isSupported(media.track)"
+              :title="$t(isLiked ? 'liked.unlike' : 'liked.like')"
+              :aria-pressed="isLiked"
               @click="fav.toggle(media.track)"
             >
               <template #icon>
-                <SIconSwap :active="fav.isLiked(media.track)">
+                <SIconSwap :active="isLiked">
                   <template #on><IconMaterialSymbolsFavoriteRounded /></template>
                   <template #off><IconMaterialSymbolsFavoriteOutlineRounded /></template>
                 </SIconSwap>
               </template>
             </SButton>
             <SButton
-              v-if="media.track && fav.qqSongId(media.track)"
+              v-if="media.track && fav.canAddToPlaylist(media.track)"
               class="-my-1"
               type="primary"
               variant="text"

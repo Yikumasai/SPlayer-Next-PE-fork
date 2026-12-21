@@ -570,7 +570,7 @@ defineExpose({
                 v-if="
                   source !== 'plugin' ||
                   (batch.selectedItems.value.length &&
-                    batch.selectedItems.value.every(fav.qqSongId))
+                    batch.selectedItems.value.every(fav.canAddToPlaylist))
                 "
                 variant="ghost"
                 size="small"
@@ -923,7 +923,7 @@ defineExpose({
               </div>
               <!-- 收藏 -->
               <div
-                v-if="!batch.active.value && (item.source !== 'plugin' || fav.qqSongId(item))"
+                v-if="!batch.active.value && fav.canShowLike(item)"
                 class="shrink-0 flex items-center justify-center"
                 :class="isPortrait ? 'w-9' : 'w-12'"
                 @click.stop

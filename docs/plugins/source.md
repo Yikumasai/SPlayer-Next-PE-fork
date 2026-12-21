@@ -95,13 +95,15 @@ splayer.on("musicPic", async ({ musicInfo }) => ({
 
 每个动作都需要通过 `splayer.on` 注册对应处理器。
 
-| 动作                            | 用途     | 最低级别 |
-| ------------------------------- | -------- | -------- |
-| [`musicUrl`](#musicurl)         | 播放地址 | 1        |
-| [`musicSearch`](#musicsearch)   | 搜索候选 | 1        |
-| [`musicLyric`](#musiclyric)     | 获取歌词 | 1        |
-| [`musicPic`](#musicpic)         | 获取封面 | 1        |
-| [`musicComment`](#musiccomment) | 获取评论 | 3        |
+| 动作                                 | 用途               | 最低级别 |
+| ------------------------------------ | ------------------ | -------- |
+| [`musicUrl`](#musicurl)              | 播放地址           | 1        |
+| [`musicSearch`](#musicsearch)        | 搜索候选           | 1        |
+| [`musicLyric`](#musiclyric)          | 获取歌词           | 1        |
+| [`musicPic`](#musicpic)              | 获取封面           | 1        |
+| [`musicComment`](#musiccomment)      | 获取评论           | 3        |
+| [`librarySetLiked`](#library-write)  | 喜欢或取消喜欢歌曲 | 7        |
+| [`libraryAddTracks`](#library-write) | 添加歌曲到歌单     | 7        |
 
 ### 音质级别 {#qualities}
 
@@ -117,7 +119,7 @@ splayer.on("musicPic", async ({ musicInfo }) => ({
 
 通过 `splayer.on(action, handler)` 注册处理器，方法返回 `void`。`action` 为动作名，`handler: (req) => Promise<res>` 接收宿主请求并返回结果；重复注册同一动作会替换旧处理器。处理器本身不需要权限，内部调用的方法按各自的权限要求执行。
 
-`musicUrl` 限时 25 秒，其余音源动作限时 15 秒。无法返回结果时抛出异常。内置来源解析可继续尝试其他插件；独立来源的播放请求只交给所属插件。
+`musicUrl` 限时 25 秒，账号曲库和首页动作限时 20 秒，其余音源动作限时 15 秒。无法返回结果时抛出异常。内置来源解析可继续尝试其他插件；独立来源的播放请求只交给所属插件。
 
 ### 播放地址 {#musicurl}
 
@@ -376,6 +378,15 @@ splayer.on("musicComment", async ({ musicInfo, type, page, limit }) => {
   };
 });
 ```
+
+## 喜欢与添加到歌单 {#library-write}
+
+从 API 7 起，独立来源可接入播放器的红心和歌单选择器。通过 `register({ account })` 声明账号，在 `account.source` 对应的音源 `actions` 中声明所支持的动作，并用 `splayer.on` 注册处理器。账号功能需要 `ui` 权限，调用网络接口还需要 `network` 权限。
+
+- `librarySetLiked({ source, userId, songId, liked })` 配合 `libraryLiked` 使用。`liked` 为目标布尔值，`false` 表示取消喜欢。
+- `libraryAddTracks({ source, userId, playlistId, songIds })` 配合 `libraryPlaylists` 和 `libraryPlaylist` 使用。歌单选择器只显示 `libraryPlaylists` 明确标记为 `writable: true` 的在线歌单。`songIds` 每次包含 1–100 个歌曲 ID。
+
+所有 ID 均为字符串。歌曲 ID 取自搜索候选的 `id`，歌单 ID 取自 `libraryPlaylists`。写入前核对 `userId` 与当前登录账号，并确认目标歌单仍允许写入。服务端确认修改后返回 `{ changed: true }`，已满足目标状态时返回 `{ changed: false }`，失败时抛出异常。
 
 ## 更新与兼容
 

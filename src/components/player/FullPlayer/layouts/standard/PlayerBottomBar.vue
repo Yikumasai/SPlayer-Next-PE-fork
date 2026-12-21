@@ -27,6 +27,7 @@ const { snapToNearestLyric } = useProgressLyric();
 
 /** 加载中的歌曲使用队列当前项兜底 */
 const displayTrack = computed(() => media.track ?? status.currentTrack);
+const isLiked = computed(() => fav.isLiked(displayTrack.value));
 const hasTrack = computed(() => !!displayTrack.value);
 
 const canDownload = computed(
@@ -75,16 +76,18 @@ const showComments = (): void => {
         <template #icon><IconLucideChevronDown /></template>
       </SButton>
       <SButton
-        v-if="displayTrack?.source !== 'plugin' || fav.qqSongId(displayTrack)"
+        v-if="fav.canShowLike(displayTrack)"
         type="cover"
         variant="ghost"
         size="large"
         circle
         :disabled="!hasTrack || !fav.isSupported(displayTrack)"
+        :title="t(isLiked ? 'liked.unlike' : 'liked.like')"
+        :aria-pressed="isLiked"
         @click="fav.toggle(displayTrack)"
       >
         <template #icon>
-          <SIconSwap :active="fav.isLiked(displayTrack)">
+          <SIconSwap :active="isLiked">
             <template #on><IconMaterialSymbolsFavoriteRounded /></template>
             <template #off><IconMaterialSymbolsFavoriteOutlineRounded /></template>
           </SIconSwap>
@@ -104,16 +107,17 @@ const showComments = (): void => {
         v-if="
           displayTrack?.source === 'local' ||
           displayTrack?.source === 'netease' ||
-          fav.qqSongId(displayTrack)
+          fav.canAddToPlaylist(displayTrack)
         "
         type="cover"
         variant="ghost"
         size="large"
         circle
+        :title="t('collection.addTo', { type: t('collection.playlist') })"
         @click="displayTrack && openPicker([displayTrack])"
       >
         <template #icon>
-          <IconSpAmStar v-if="fav.qqSongId(displayTrack)" />
+          <IconSpAmStar v-if="fav.canAddToPlaylist(displayTrack)" />
           <IconLucideListPlus v-else />
         </template>
       </SButton>

@@ -19,9 +19,11 @@ import {
   pluginAccountQr,
   pluginAccountQrCheck,
   pluginDiscoverHome,
+  pluginLibraryAddTracks,
   pluginLibraryLiked,
   pluginLibraryPlaylist,
   pluginLibraryPlaylists,
+  pluginLibrarySetLiked,
   pluginWriteQQPlaylist,
 } from "@main/plugins/account";
 import { fetchScript, fetchMarket } from "@main/plugins/net";
@@ -169,6 +171,8 @@ export const registerPluginIpc = (): void => {
     pluginAccountLogout(pluginId),
   );
   ipcMain.handle("plugin:libraryLiked", (_event, args) => pluginLibraryLiked(args));
+  ipcMain.handle("plugin:librarySetLiked", (_event, args) => pluginLibrarySetLiked(args));
+  ipcMain.handle("plugin:libraryAddTracks", (_event, args) => pluginLibraryAddTracks(args));
   ipcMain.handle("plugin:writeQQPlaylist", (_event, args) => pluginWriteQQPlaylist(args));
   ipcMain.handle("plugin:libraryPlaylists", (_event, args) => pluginLibraryPlaylists(args));
   ipcMain.handle("plugin:libraryPlaylist", (_event, args) => pluginLibraryPlaylist(args));

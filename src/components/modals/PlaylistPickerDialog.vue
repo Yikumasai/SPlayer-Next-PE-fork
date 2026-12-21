@@ -21,17 +21,31 @@ const { t } = useI18n();
 const playlistStore = usePlaylistStore();
 const userStore = useUserStore();
 const accounts = usePluginAccountStore();
-const qqUser = computed(() =>
-  props.tracks.length && props.tracks.every(qqSongId)
-    ? accounts.profiles[QQ_PLUGIN_ID]?.userId
-    : undefined,
-);
-const qqLoading = ref(false);
+
+/** 同一账号的自建歌单才可写入，混合来源仅提供本地歌单 */
+const pluginTarget = computed(() => {
+  if (!props.tracks.length) return;
+  const isQQ = props.tracks.every(qqSongId);
+  const account = isQQ
+    ? accounts.accounts.find((item) => item.pluginId === QQ_PLUGIN_ID)
+    : accounts.playlistAccount(props.tracks[0]);
+  if (!account) return;
+  const { pluginId, source, name } = account;
+  const userId = accounts.profiles[pluginId]?.userId;
+  if (!userId) return;
+  if (
+    !isQQ &&
+    !props.tracks.every((track) => accounts.playlistAccount(track)?.pluginId === pluginId)
+  )
+    return;
+  return { pluginId, source, userId, name };
+});
+const pluginLoading = ref(false);
 
 /** 仅允许同一平台的曲目加入对应账号的在线歌单 */
 const canSwitchOnline = computed(
   () =>
-    !!qqUser.value ||
+    !!pluginTarget.value ||
     (userStore.isLoggedIn &&
       props.tracks.length > 0 &&
       props.tracks.every((track) => track.source === "netease")),
@@ -40,23 +54,29 @@ const canSwitchOnline = computed(
 const activeScope = ref<ContentScope>(props.mode);
 
 watch(
-  () => [props.open, props.mode, canSwitchOnline.value, qqUser.value] as const,
-  ([isOpen, nextMode, allowOnline, userId], _, onCleanup) => {
+  [
+    () => props.open,
+    () => props.mode,
+    canSwitchOnline,
+    () => pluginTarget.value?.pluginId,
+    () => pluginTarget.value?.userId,
+  ],
+  ([isOpen, nextMode, allowOnline, pluginId], _, onCleanup) => {
     if (!isOpen) return;
-    activeScope.value = userId || (nextMode === "online" && allowOnline) ? "online" : "local";
-    if (!userId) return;
+    activeScope.value = pluginId || (nextMode === "online" && allowOnline) ? "online" : "local";
+    if (!pluginId) return;
     let active = true;
     onCleanup(() => {
       active = false;
     });
-    qqLoading.value = true;
+    pluginLoading.value = true;
     void accounts
-      .ensurePlaylists(QQ_PLUGIN_ID, true)
+      .ensurePlaylists(pluginId, true)
       .catch(() => {
         if (active) toast.error(t("liked.toast.failed"));
       })
       .finally(() => {
-        if (active) qqLoading.value = false;
+        if (active) pluginLoading.value = false;
       });
   },
   { immediate: true },
@@ -66,10 +86,7 @@ const scopeTabs = computed(() => [
   { key: "local", label: t("collection.localPlaylist") },
   {
     key: "online",
-    label: qqUser.value
-      ? (accounts.accounts.find((item) => item.pluginId === QQ_PLUGIN_ID)?.name ??
-        t("collection.onlinePlaylist"))
-      : t("collection.onlinePlaylist"),
+    label: pluginTarget.value?.name ?? t("collection.onlinePlaylist"),
   },
 ]);
 
@@ -91,10 +108,13 @@ const entries = computed<PickerEntry[]>(() => {
       trackCount: pl.trackCount ?? 0,
     }));
   }
-  if (qqUser.value) {
-    if (qqLoading.value) return [];
-    return (accounts.playlists[QQ_PLUGIN_ID] ?? [])
-      .filter((item) => item.id.startsWith("own:"))
+  if (pluginTarget.value) {
+    if (pluginLoading.value) return [];
+    const { pluginId } = pluginTarget.value;
+    return (accounts.playlists[pluginId] ?? [])
+      .filter((item) =>
+        pluginId === QQ_PLUGIN_ID ? item.id.startsWith("own:") : item.writable === true,
+      )
       .map((item) => ({ ...item, trackCount: item.trackCount ?? 0 }));
   }
   // 跳过"我喜欢"，红心按钮负责那条路径
@@ -124,16 +144,37 @@ const handlePick = async (playlistId: string): Promise<void> => {
     let count = 0;
     if (activeScope.value === "local") {
       count = await playlistStore.addTracks(playlistId, props.tracks);
-    } else if (qqUser.value) {
-      const userId = qqUser.value;
-      const ids = [...new Set(props.tracks.map(qqSongId))];
+    } else if (pluginTarget.value) {
+      const { pluginId, source, userId } = pluginTarget.value;
+      const isQQ = pluginId === QQ_PLUGIN_ID;
+      const ids = [
+        ...new Set(
+          props.tracks.map((track) =>
+            isQQ ? String(qqSongId(track)) : track.plugin!.musicInfo.id,
+          ),
+        ),
+      ];
       for (let offset = 0; offset < ids.length; offset += 100) {
         const songIds = ids.slice(offset, offset + 100);
-        if (await window.api.plugins.writeQQPlaylist({ userId, playlistId, songIds }))
-          count += songIds.length;
+        const changed = isQQ
+          ? await window.api.plugins.writeQQPlaylist({
+              userId,
+              playlistId,
+              songIds: songIds.map(Number),
+            })
+          : await window.api.plugins.libraryAddTracks({
+              pluginId,
+              source,
+              userId,
+              playlistId,
+              songIds,
+            });
+        if (pluginTarget.value?.pluginId !== pluginId || pluginTarget.value.userId !== userId)
+          return;
+        if (changed) count += songIds.length;
       }
       void accounts
-        .ensurePlaylists(QQ_PLUGIN_ID, true)
+        .ensurePlaylists(pluginId, true)
         .catch((err) => console.warn("[playlist] 刷新歌单失败", err));
     } else {
       const ids = props.tracks.map((track) => track.id);
@@ -167,14 +208,18 @@ const handlePick = async (playlistId: string): Promise<void> => {
     </div>
     <div class="max-h-96 overflow-y-auto flex flex-col">
       <div
-        v-if="qqUser && activeScope === 'online' && (qqLoading || !entries.length)"
+        v-if="pluginTarget && activeScope === 'online' && (pluginLoading || !entries.length)"
         class="py-6 text-center text-sm text-on-surface-variant"
       >
-        {{ t(qqLoading ? "common.loading" : "collection.noCreatedPlaylist") }}
+        {{
+          pluginLoading
+            ? t("common.loading")
+            : t("collection.noCreatedPlaylist", { platform: pluginTarget.name })
+        }}
       </div>
       <!-- 新建 -->
       <div
-        v-if="!qqUser || activeScope === 'local'"
+        v-if="!pluginTarget || activeScope === 'local'"
         class="flex items-center gap-3 p-2 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors"
         @click="createDialogOpen = true"
       >

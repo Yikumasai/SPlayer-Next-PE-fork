@@ -95,13 +95,15 @@ Declares source capabilities during initialization.
 
 Register a matching handler with `splayer.on` for each action.
 
-| Action                          | Purpose           | Minimum level |
-| ------------------------------- | ----------------- | ------------- |
-| [`musicUrl`](#musicurl)         | Playback URL      | 1             |
-| [`musicSearch`](#musicsearch)   | Search candidates | 1             |
-| [`musicLyric`](#musiclyric)     | Fetch lyrics      | 1             |
-| [`musicPic`](#musicpic)         | Fetch covers      | 1             |
-| [`musicComment`](#musiccomment) | Fetch comments    | 3             |
+| Action                               | Purpose                  | Minimum level |
+| ------------------------------------ | ------------------------ | ------------- |
+| [`musicUrl`](#musicurl)              | Playback URL             | 1             |
+| [`musicSearch`](#musicsearch)        | Search candidates        | 1             |
+| [`musicLyric`](#musiclyric)          | Fetch lyrics             | 1             |
+| [`musicPic`](#musicpic)              | Fetch covers             | 1             |
+| [`musicComment`](#musiccomment)      | Fetch comments           | 3             |
+| [`librarySetLiked`](#library-write)  | Like or unlike a track   | 7             |
+| [`libraryAddTracks`](#library-write) | Add tracks to a playlist | 7             |
 
 ### Quality levels {#qualities}
 
@@ -117,7 +119,7 @@ Register a matching handler with `splayer.on` for each action.
 
 Register handlers with `splayer.on(action, handler)`, which returns `void`. `action` is the action name; `handler: (req) => Promise<res>` receives a host request and returns a result. Registering the same action again replaces its handler. Registration requires no permission; methods called inside a handler retain their own requirements.
 
-`musicUrl` has a 25-second timeout; other source actions have 15 seconds. Throw when no result is available. Built-in source resolution can try another plugin; independent source playback calls only the owning plugin.
+The timeout is 25 seconds for `musicUrl`, 20 seconds for library and home actions, and 15 seconds for other source actions. Throw when no result is available. Built-in source resolution can try another plugin. Independent source playback calls only the owning plugin.
 
 ### Playback URL {#musicurl}
 
@@ -378,6 +380,15 @@ splayer.on("musicComment", async ({ musicInfo, type, page, limit }) => {
   };
 });
 ```
+
+## Likes and playlist additions {#library-write}
+
+Starting with API 7, independent sources can use the player's heart button and playlist picker. Declare an account with `register({ account })`, list supported actions on the source named by `account.source`, and register handlers with `splayer.on`. Account actions need the `ui` permission. Network requests also require `network`.
+
+- Use `librarySetLiked({ source, userId, songId, liked })` with `libraryLiked`. The boolean `liked` specifies the desired state. Pass `false` to remove a like.
+- Use `libraryAddTracks({ source, userId, playlistId, songIds })` with `libraryPlaylists` and `libraryPlaylist`. The picker only offers online playlists marked `writable: true` by `libraryPlaylists`. Each request contains 1–100 track IDs.
+
+All IDs are strings. Track IDs come from the search candidate's `id`. Playlist IDs come from `libraryPlaylists`. Before writing, verify that `userId` matches the current account and the target playlist is still writable. Return `{ changed: true }` after the server confirms a change, or `{ changed: false }` if the requested state already holds. Throw on failure.
 
 ## Updates and compatibility
 

@@ -5,7 +5,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
 import { useStreamingStore } from "@/stores/streaming";
-import { QQ_PLUGIN_ID, qqSongId, usePluginAccountStore } from "@/stores/pluginAccount";
+import { qqSongId, usePluginAccountStore } from "@/stores/pluginAccount";
 
 /**
  * 记一次收藏变更
@@ -56,8 +56,24 @@ export const useFavorite = () => {
     if (track.source === "streaming") return streaming.isFavorite(track);
     const id = qqSongId(track);
     if (id) return accounts.qqLikedIds.has(id);
-    return false;
+    return track.source === "plugin" && accounts.scriptLikedIds.has(track.id);
   };
+
+  /**
+   * 只在插件支持写入时显示对应的红心按钮
+   * @param track - 当前曲目
+   * @returns 是否显示喜欢按钮
+   */
+  const canShowLike = (track?: Track | null): boolean =>
+    track?.source !== "plugin" || !!accounts.likePluginId(track);
+
+  /**
+   * 判断插件是否支持将歌曲加入账号歌单
+   * @param track - 当前曲目
+   * @returns 是否显示歌单选择入口
+   */
+  const canAddToPlaylist = (track?: Track | null): boolean =>
+    !!qqSongId(track) || !!accounts.playlistAccount(track);
 
   /**
    * 是否支持收藏
@@ -68,7 +84,13 @@ export const useFavorite = () => {
     if (!track) return false;
     if (track.source === "local") return true;
     if (track.source === "netease") return user.isLoggedIn;
-    if (qqSongId(track)) return !!accounts.profiles[QQ_PLUGIN_ID];
+    const pluginId = accounts.likePluginId(track);
+    if (pluginId) {
+      return (
+        !!accounts.profiles[pluginId] &&
+        (!!qqSongId(track) || !!accounts.likedTracks[pluginId] || !accounts.likedLoading[pluginId])
+      );
+    }
     if (track.source === "streaming")
       return Boolean(
         track.serverId &&
@@ -84,8 +106,9 @@ export const useFavorite = () => {
    */
   const toggle = async (track: Track | null | undefined): Promise<void> => {
     if (!track) return;
-    if (track.source === "streaming" || qqSongId(track)) {
-      if (track.source !== "streaming" && !accounts.profiles[QQ_PLUGIN_ID]) {
+    const pluginId = accounts.likePluginId(track);
+    if (track.source === "streaming" || pluginId) {
+      if (pluginId && !accounts.profiles[pluginId]) {
         toast.warning(t("liked.toast.needLogin"));
         return;
       }
@@ -94,7 +117,7 @@ export const useFavorite = () => {
         favorite =
           track.source === "streaming"
             ? await streaming.toggleFavorite(track)
-            : await accounts.toggleQQLike(track);
+            : await accounts.toggleLike(track);
       } catch (err) {
         console.warn("[favorite] 更新收藏失败", err);
         toast.error(t("liked.toast.failed"));
@@ -133,5 +156,5 @@ export const useFavorite = () => {
     toast.warning(t("liked.toast.unsupported"));
   };
 
-  return { isLiked, isSupported, toggle, qqSongId };
+  return { isLiked, isSupported, toggle, canShowLike, canAddToPlaylist };
 };

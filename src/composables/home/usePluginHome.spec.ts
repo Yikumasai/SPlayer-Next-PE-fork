@@ -115,7 +115,7 @@ it("外部喜欢在刷新后出现，过期刷新不会恢复已取消的红心�
   const refresh = account.ensureLiked(pluginId, true);
   const current = account.likedTracks[pluginId][0];
   plugins.writeQQPlaylist.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("失败"));
-  await account.toggleQQLike(current);
+  await account.toggleLike(current);
   expect(plugins.writeQQPlaylist).toHaveBeenCalledWith({
     userId: "2",
     songId: 12,
@@ -124,7 +124,7 @@ it("外部喜欢在刷新后出现，过期刷新不会恢复已取消的红心�
   });
   late.resolve(page);
   await refresh;
-  await expect(account.toggleQQLike(current)).rejects.toThrow();
+  await expect(account.toggleLike(current)).rejects.toThrow();
   expect(account.likedTracks[pluginId]).toEqual([]);
 });
 
@@ -143,7 +143,7 @@ it("喜欢列表加载失败后可以独立点红心，局部结果不阻止后�
     duration: 1000,
   };
   plugins.writeQQPlaylist.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-  expect(await account.toggleQQLike(track)).toBe(true);
+  expect(await account.toggleLike(track)).toBe(true);
   expect(plugins.libraryLiked).toHaveBeenCalledTimes(1);
   expect(plugins.writeQQPlaylist).toHaveBeenCalledWith({
     userId: "2",
@@ -159,7 +159,7 @@ it("喜欢列表加载失败后可以独立点红心，局部结果不阻止后�
   });
   await account.ensureLiked(pluginId);
   expect(account.qqLikedIds.has(13)).toBe(true);
-  expect(await account.toggleQQLike(track)).toBeNull();
+  expect(await account.toggleLike(track)).toBeNull();
   expect(account.qqLikedIds.has(12)).toBe(false);
 });
 
