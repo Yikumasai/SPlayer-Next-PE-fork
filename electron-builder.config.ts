@@ -180,8 +180,9 @@ const config: Configuration = {
     entitlementsInherit: "public/entitlements.mac.plist",
     extraResources: [{ from: "resources/mac", to: ".", filter: ["*.lproj/InfoPlist.strings"] }],
     extendInfo: {
+      // 不得覆盖 CFBundleName：macOS 按 ${CFBundleName} Helper.app 解析 Helper，
+      // 与 electron-builder 按 productName 重命名的磁盘包名不一致会启动即崩溃
       CFBundleDisplayName: "SPlayer Next Pro",
-      CFBundleName: "SPlayer Next Pro",
       NSCameraUsageDescription: "Application requests access to the device's camera.",
       NSMicrophoneUsageDescription: "Use the microphone to identify music playing nearby.",
       NSAudioCaptureUsageDescription: "Capture system audio to identify music playing on this Mac.",
